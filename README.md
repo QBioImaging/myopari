@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/minhnhattrinh312/myopari/main/images/myopari_logo.png" alt="myopari logo" width="220">
+  <img src="https://raw.githubusercontent.com/QBioImaging/myopari/main/images/myopari_logo.png" alt="myopari logo" width="220">
 </p>
 
 <h1 align="center">myopari</h1>
@@ -163,7 +163,7 @@ De-identified sample images for manual testing are in `data/` (ACDC, EMIDEC, and
 ## 👥 Authors
 
 <p>
-  <img src="https://raw.githubusercontent.com/minhnhattrinh312/myopari/main/src/myopari/Resources/qbi_logo.png" alt="Quantitative Bio-imaging Lab" width="120">
+  <img src="https://raw.githubusercontent.com/QBioImaging/myopari/main/src/myopari/Resources/qbi_logo.png" alt="Quantitative Bio-imaging Lab" width="120">
 </p>
 
 - **Minh Nhat Trinh** — Quantitative Bio-imaging Lab, CCMAR/CIMAR-LA, Universidade do Algarve, Faro, Portugal
