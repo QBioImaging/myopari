@@ -125,3 +125,31 @@ def test_apex_cap_has_no_value():
     assert np.isnan(result["thickness"][16]) and np.isnan(result["endo"][16])
     assert np.isfinite(result["thickness"][:16]).all()
     assert "Segment 17" not in aha.measurement_table(result)
+
+
+def test_empty_slices_around_the_heart_do_not_swap_apex_and_base():
+    # the slices outside the heart are empty at both ends of the stack
+    padded = np.concatenate(
+        [np.zeros((1, 64, 64), np.uint8), phantom(), np.zeros((2, 64, 64), np.uint8)]
+    )
+    forward = aha.compute_aha17(padded, 1.0, [MYO], [LV], [RV])
+    reverse = aha.compute_aha17(padded[::-1], 1.0, [MYO], [LV], [RV])
+    assert not forward["flip"]
+    assert reverse["flip"]
+    assert np.array_equal(forward["label"], reverse["label"])
+
+
+def test_a_wide_apex_tip_or_a_closed_basal_slice_do_not_swap_apex_and_base():
+    stack = phantom()
+    # apex tip: the thin wall of the last grazed slice has a high ratio
+    tip = np.zeros_like(stack[0])
+    yy, xx = np.mgrid[:64, :64]
+    radius = np.hypot(yy - 32, xx - 32)
+    tip[radius < 9] = MYO
+    tip[radius < 8] = LV
+    # basal slice partly closed by the valve plane: almost no cavity
+    closed = stack[-1].copy()
+    closed[closed == LV] = MYO
+    stack = np.concatenate([tip[None], stack, closed[None]])
+    assert not aha.compute_aha17(stack, 1.0, [MYO], [LV], [RV])["flip"]
+    assert aha.compute_aha17(stack[::-1], 1.0, [MYO], [LV], [RV])["flip"]

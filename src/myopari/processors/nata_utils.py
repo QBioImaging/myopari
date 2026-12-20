@@ -123,6 +123,39 @@ def keep_heart_components(
     return out.astype(pred.dtype)
 
 
+def remove_rv_junction_scar(
+    pred,
+    myo_label=2,
+    scar_label=3,
+    rv_label=4,
+    max_dist=3,
+    min_fraction=0.1,
+):
+    """Relabel as myocardium the scar that sits at the RV insertion points.
+
+    Enhancement where the RV meets the LV (the anterior and inferior
+    insertion points) is non-specific, and the model also labels the partial
+    volume of bright blood there. A 3D scar component with at least
+    `min_fraction` of its voxels within `max_dist` pixels (in the slice plane)
+    of the RV is rejected; scar in the free LV wall is kept.
+    """
+    scar = pred == scar_label
+    rv = pred == rv_label
+    if not scar.any() or not rv.any():
+        return pred
+    near_rv = np.stack(
+        [ndi.distance_transform_edt(~rv[..., z]) <= max_dist for z in range(pred.shape[2])],
+        axis=-1,
+    )
+    components, count = ndi.label(scar, structure=np.ones((3, 3, 3)))
+    out = pred.copy()
+    for i in range(1, count + 1):
+        component = components == i
+        if near_rv[component].mean() >= min_fraction:
+            out[component] = myo_label
+    return out
+
+
 def postprocess_scar_3d(
     pred,
     lv_label=1,

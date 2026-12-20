@@ -323,26 +323,6 @@ def preprocess_data_array(image, dim_resize=256):
     return data
 
 
-# def predict_patches(images, model, num_classes=4, batch_size=8, device="cuda", fp16=False):
-#     """return the patches"""
-#     prediction = torch.zeros(
-#         (images.size(0), num_classes, images.size(2), images.size(3)),
-#         device=device,
-#     )
-
-#     batch_start = 0
-#     batch_end = batch_size
-#     while batch_start < images.size(0):
-#         image = images[batch_start:batch_end]
-#         with torch.no_grad():
-#             image = image.to(device)
-#             if fp16:
-#                 image = image.half()
-#             y_pred = model(image)
-#             prediction[batch_start:batch_end] = y_pred
-#         batch_start += batch_size
-#         batch_end += batch_size
-#     return prediction.cpu().numpy()
 
 
 def predict_patches_onnx_gpu(images, ort_session, num_classes=4, batch_size=8):

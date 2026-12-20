@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "myopari"
-version = "0.1.6"
+version = "1.0.0"
 description = "User-Friendly AI Software for Automated Quantitative CMR Reporting on Low-Cost, Energy-Efficient Devices"
 readme = "README.md"
 authors = [
@@ -50,7 +50,7 @@ where = ["src"]
 namespaces = false
 
 [tool.setuptools.package-data]
-myopari = ["napari.yaml", "Resources/*", "Resources/**/*"]
+myopari = ["napari.yaml", "Resources/*.json", "Resources/*.png"]
 
 [tool.black]
 line-length = 79

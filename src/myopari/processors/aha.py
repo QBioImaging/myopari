@@ -9,6 +9,7 @@ orientation (anterior up), with the class convention
 
 import numpy as np
 from scipy import ndimage as ndi
+from scipy import stats
 
 # name, segments in the ring, id offset (the apex cap is segment 17)
 GROUPS = (("basal", 6, 0), ("mid", 6, 6), ("apical", 4, 12))
@@ -56,13 +57,26 @@ def sector_index(ang, septum, sense, n_seg):
 def apex_first(seg_f):
     """Are the slices stored apex -> base?
 
-    The base has the larger cavity-to-myocardium ratio.
+    From the base to the apex the LV cavity and the RV get smaller and the
+    cavity-to-myocardium ratio falls. The trend (Spearman correlation with
+    the slice position) of the three is summed over the slices with
+    myocardium. The two end slices alone are not reliable: the empty slices
+    outside the heart, the thin wall of the apex tip and the basal slice
+    partly closed by the valve plane all fooled a comparison of the ends and
+    swapped the basal and apical slices.
     """
-    ratio = [
-        (seg_f[..., s] == 2).sum() / max((seg_f[..., s] == 1).sum(), 1)
-        for s in range(seg_f.shape[2])
-    ]
-    return np.mean(ratio[:2]) <= np.mean(ratio[-2:])
+    myo = (seg_f == 1).sum((0, 1))
+    inside = np.nonzero(myo)[0]
+    if len(inside) < 3:
+        return True
+    cavity = (seg_f == 2).sum((0, 1))[inside]
+    rv = (seg_f == 3).sum((0, 1))[inside]
+    position = np.arange(len(inside))
+    score = 0.0
+    for values in (cavity, rv, cavity / myo[inside]):
+        if np.ptp(values) > 0:
+            score += stats.spearmanr(position, values)[0]
+    return score >= 0
 
 
 def aha17_labels(

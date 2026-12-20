@@ -168,3 +168,4 @@ def test_no_scar_is_reported_as_zero():
     rows = dict(_report.lge_rows({"left_ventricle": 60.0, "myocardium": 70.0, "scar": 0.0}))
     assert rows["Scar volume"] == "0.0 mL"
     assert rows["Scar fraction of myocardium"] == "0.0 %"
+

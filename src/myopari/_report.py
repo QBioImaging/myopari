@@ -21,6 +21,10 @@ LAB_URL = "https://qbioimaging.github.io"
 LOGO_PATH = os.path.join(
     os.path.dirname(__file__), "Resources", "qbi_logo.png"
 )
+# myopari logo shown in the GUI header (the PDF report keeps the lab logo)
+MYOPARI_LOGO_PATH = os.path.join(
+    os.path.dirname(__file__), "Resources", "myopari_logo.png"
+)
 
 
 def load_model_label_map():

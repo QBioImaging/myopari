@@ -1,11 +1,29 @@
-[![License MIT](https://img.shields.io/pypi/l/myopari.svg?color=green)](https://github.com/minhnhattrinh312/myopari/blob/main/LICENSE)
-[![PyPI](https://img.shields.io/pypi/v/myopari.svg?color=green)](https://pypi.org/project/myopari)
-[![Python Version](https://img.shields.io/pypi/pyversions/myopari.svg?color=green)](https://python.org)
-[![napari hub](https://img.shields.io/endpoint?url=https://api.napari-hub.org/shields/myopari)](https://napari-hub.org/plugins/myopari)
+<p align="center">
+  <img src="https://raw.githubusercontent.com/minhnhattrinh312/myopari/main/images/myopari_logo.png" alt="myopari logo" width="220">
+</p>
 
-# 🫀 myopari
+<h1 align="center">myopari</h1>
 
-**myopari: An Open-Source Edge AI Framework for Automated Quantitative Cardiac MRI Analysis.**
+<p align="center">
+  <b>An Open-Source Edge AI Framework for Automated Quantitative Cardiac MRI Analysis</b><br>
+  <i>User-friendly AI software for automated quantitative CMR reporting on low-cost, energy-efficient devices</i>
+</p>
+
+<p align="center">
+  <a href="https://github.com/minhnhattrinh312/myopari/blob/main/LICENSE"><img src="https://img.shields.io/pypi/l/myopari.svg?color=green" alt="License MIT"></a>
+  <a href="https://pypi.org/project/myopari"><img src="https://img.shields.io/pypi/v/myopari.svg?color=green" alt="PyPI"></a>
+  <a href="https://python.org"><img src="https://img.shields.io/pypi/pyversions/myopari.svg?color=green" alt="Python Version"></a>
+  <a href="https://napari-hub.org/plugins/myopari"><img src="https://img.shields.io/endpoint?url=https://api.napari-hub.org/shields/myopari" alt="napari hub"></a>
+</p>
+
+<p align="center">
+  <a href="#-introduction">Introduction</a> ·
+  <a href="#-installation-guide-command-line">Install</a> ·
+  <a href="#-usage">Usage</a> ·
+  <a href="#-authors">Authors</a>
+</p>
+
+---
 
 ## 💓 Introduction
 
@@ -14,7 +32,9 @@ myopari is a [napari](https://napari.org/) plugin for cardiac MRI segmentation a
 ### ✨ Main features
 
 - 🧠 Built-in NATA-Net ONNX segmentation models for CINE and LGE (SAX, 2CH, 4CH, RAS, SAX infarct)
-- 🖥️ Local, edge-friendly ONNX inference
+- 🖥️ Local, edge-friendly ONNX inference: runs on a Raspberry Pi 5, a Jetson Nano or a desktop GPU, and falls back to the CPU when CUDA is unavailable
+- 🧊 Works with 2D images, 3D volumes and 4D (time series) cine data
+- 📥 Model weights are downloaded automatically on first use, so the PyPI package stays small
 - 🫀 Optional myocardium-only segmentation
 - 📊 Per-class volume measurements and myocardium mass estimates
 - 📄 PDF report generation with a banner with the lab logo, a middle-slice preview with legend and optional patient information
@@ -63,7 +83,7 @@ Some `NATA_NET_LGE_SAX_INFARCT` groups intentionally overlap: infarction and no-
 4. Click **Select image layer** and choose the image to analyze.
 5. Select the edge device and segmentation model.
 6. Optionally enable **Myocardium only**.
-7. Click **Segment**. The result appears as a new labels layer named `segmentation_<input_layer_name>_<count>`.
+7. Click **Segment**. On the very first run the model weights are downloaded automatically (internet needed, once). The result appears as a new labels layer named `segmentation_<input_layer_name>_<count>`.
 
 ### 📝 Create a report
 
@@ -122,6 +142,7 @@ The plugin is also listed on the [napari hub](https://napari-hub.org/plugins/myo
 ## 🛠️ Troubleshooting
 
 - **Segmentation runtime/provider issues:** Check whether `onnxruntime` or `onnxruntime-gpu` is installed (myopari depends on `onnxruntime-gpu`, which falls back to the CPU when CUDA is unavailable). For GPU inference, ensure that the CUDA/cuDNN libraries and driver versions match the installed ONNX Runtime build.
+- **Weights download fails or `.onnx` not found:** Check the internet connection, then click **Segment** again. On a machine without internet, download `NATA-Net_onnx.zip` from the [release](https://github.com/QBioImaging/myopari/releases/download/v1.0.2/NATA-Net_onnx.zip) elsewhere and copy its `.onnx` files to `~/.myopari/onnx` (or the folder in `MYOPARI_WEIGHTS_DIR`). Make sure `~/.myopari/onnx` (or `MYOPARI_WEIGHTS_DIR`) is writable and has free disk space (~80 MB).
 - **LLM report generation fails:** Install `llama-cpp-python==0.3.36` in napari's environment and ensure internet access is available for the first model download. Disable **Use LLM for report** to continue with standard report generation.
 - **Plugin is missing after installation:** Restart napari and check `Plugins → Install/Uninstall Plugins` to confirm that myopari is installed and enabled.
 
@@ -140,6 +161,10 @@ python plugin_test.py         # opens napari with the widget for manual checks
 De-identified sample images for manual testing are in `data/` (ACDC, EMIDEC, and the CINE/LGE short-axis examples). Use only de-identified data, and do not commit generated reports unless they are intentional examples.
 
 ## 👥 Authors
+
+<p>
+  <img src="https://raw.githubusercontent.com/minhnhattrinh312/myopari/main/src/myopari/Resources/qbi_logo.png" alt="Quantitative Bio-imaging Lab" width="120">
+</p>
 
 - **Minh Nhat Trinh** — Quantitative Bio-imaging Lab, CCMAR/CIMAR-LA, Universidade do Algarve, Faro, Portugal
 - **Teresa M Correia** — Quantitative Bio-imaging Lab, CCMAR/CIMAR-LA, Universidade do Algarve, Faro, Portugal, and School of Biomedical Engineering and Imaging Sciences, King's College London, UK

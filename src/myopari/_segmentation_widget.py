@@ -100,9 +100,9 @@ class SegmentationWidget(QTabWidget):
         row = QHBoxLayout()
         row.setSpacing(10)
         logo = QLabel()
-        pixmap = QPixmap(_report.LOGO_PATH)
+        pixmap = QPixmap(_report.MYOPARI_LOGO_PATH)
         if not pixmap.isNull():
-            logo.setPixmap(pixmap.scaledToHeight(40, Qt.SmoothTransformation))
+            logo.setPixmap(pixmap.scaledToHeight(48, Qt.SmoothTransformation))
         row.addWidget(logo)
 
         text = QVBoxLayout()
@@ -370,6 +370,10 @@ class SegmentationWidget(QTabWidget):
         model_key = self._get_current_model_key()
         source_name = self.image_data["name"]
         self._append_report_log(f"Segmenting with {model_name}, please wait...")
+        if not self.h_segmentation.weights_available():
+            self._append_report_log(
+                "First run: the model weights are being downloaded (internet needed), this can take a few minutes."
+            )
         time_start = time()
         self.progressBar_segmentation.show()
         self.segment_button.setEnabled(False)

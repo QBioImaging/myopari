@@ -13,6 +13,7 @@ from .functions_utils import *
 from enum import Enum
 
 from . import nata_utils
+from .. import _weights
 
 
 class SegModel(Enum):
@@ -53,7 +54,6 @@ NATA_MODELS = {
     SegModel.NATA_NET_LGE_SAX_INFARCT: ("LGE", "SAX_INFARCT", 5, (2, 3, 4)),
 }
 
-ONNX_DIR = os.path.join(os.path.dirname(__file__), "../Resources/onnx")
 _session_cache = {}
 
 
@@ -81,6 +81,11 @@ class SEG_module:
         self.myo_only = False
         self.edge_device = EdgeDevice.JETSON_NANO.value
 
+    def weights_available(self):
+        """True if the weights of the selected model are already on disk."""
+        cmr_type, view, _, _ = NATA_MODELS[SegModel(self.model_name)]
+        return _weights.find_weight(f"NATA-Net_{cmr_type}_{view}.onnx") is not None
+
     def segment(self, volume):
         """NATA-Net segmentation of a (H, W, D) volume."""
         return self.segment_sequence([volume])[0]
@@ -92,9 +97,8 @@ class SEG_module:
         model = SegModel(self.model_name)
         cmr_type, view, num_classes, myo_labels = NATA_MODELS[model]
 
-        model_path = os.path.join(ONNX_DIR, f"NATA-Net_{cmr_type}_{view}.onnx")
-        if not os.path.exists(model_path):
-            raise FileNotFoundError(f"ONNX model not found: {model_path}")
+        # first run: downloads and unzips the weights if they are missing
+        model_path = _weights.ensure_weight(f"NATA-Net_{cmr_type}_{view}.onnx")
         session = _get_session(model_path, self.edge_device)
 
         is_infarct = model == SegModel.NATA_NET_LGE_SAX_INFARCT
@@ -110,14 +114,28 @@ class SEG_module:
             if is_infarct:
                 seg = nata_utils.postprocess_infarct(seg)
             else:
+                # The voxel-count thresholds (small components, small scar)
+                # were set on the model grid (256 x 256). The restored volume
+                # has more voxels per area, so for the LGE scar they are
+                # scaled by that factor: unscaled, a small false scar that the
+                # model grid rejects (e.g. at the RV insertion point or the
+                # epicardial edge) survives. The CINE models keep theirs.
+                is_scar = model == SegModel.NATA_NET_LGE_SAX
+                area = (data["restore_info"]["original_dim"] / prob.shape[-1]) ** 2 if is_scar else 1.0
                 seg = nata_utils.postprocess_multiclass_volume(
-                    seg, min_size=200, hole_area=100
+                    seg, min_size=round(200 * area), hole_area=round(100 * area)
                 )
-                if model == SegModel.NATA_NET_LGE_SAX:
+                if is_scar:
                     # before the scar clean-up: scar labelled on other organs
                     # (e.g. the kidney) must not count towards the scar ratio
                     seg = nata_utils.keep_heart_components(seg)
-                    seg = nata_utils.postprocess_scar_3d(seg, min_ratio=0.03)
+                    seg = nata_utils.remove_rv_junction_scar(seg)
+                    seg = nata_utils.postprocess_scar_3d(
+                        seg,
+                        min_ratio=0.03,
+                        min_scar_voxels=round(50 * area),
+                        min_component_voxels=round(5 * area),
+                    )
             seg = seg.astype(np.uint8)
             if self.myo_only and myo_labels:
                 seg[np.isin(seg, myo_labels)] = myo_labels[0]
