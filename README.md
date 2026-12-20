@@ -18,7 +18,7 @@
 
 <p align="center">
   <a href="#-introduction">Introduction</a> ·
-  <a href="#-installation-guide-command-line">Install</a> ·
+  <a href="#-installation-guide-no-code">Install</a> ·
   <a href="#-usage">Usage</a> ·
   <a href="#-authors">Authors</a>
 </p>
@@ -97,53 +97,56 @@ The PDF opens with a banner (a rounded colour-gradient bar with the lab logo and
 
 **CINE and LGE of one patient.** Segment the short-axis CINE (`NATA_NET_CINE_SAX`) and the short-axis LGE (`NATA_NET_LGE_SAX` or `NATA_NET_LGE_SAX_INFARCT`) in the same session, then click **Create report**: when both segmentations exist as layers, the report combines them automatically. The CINE gives the volumes, ejection fraction, mass and the AHA analysis, the LGE adds a second preview and a **Late gadolinium enhancement** table (LV cavity and myocardium volume of that single phase, scar or infarction volume and fraction of the myocardium). The LGE is one cardiac phase, so its volumes are not used for the ejection fraction, and the LLM is told to take scar and infarction only from it. The report uses the most recent segmentation of each kind and the image and model that produced it, whatever is selected in the panel. Close the layer of one of them to report a single segmentation.
 
+## 🧩 Installation Guide (No Code)
+
+This is the easiest installation method (highly recommended); no Conda, no `pip` and no programming experience are required. 🎉 One launcher file installs everything from the myopari source and opens napari with myopari ready to use:
+
+1. Create an empty folder (for example `C:\myopari` on Windows or `~/myopari` on Linux; keep the path short) and download the launcher for your operating system into it:
+   - 🪟 **Windows:** [myopari_launcher.bat](https://raw.githubusercontent.com/QBioImaging/myopari/main/myopari_launcher.bat) (right-click → *Save link as…*)
+   - 🐧 **Linux:** [myopari_launcher.sh](https://raw.githubusercontent.com/QBioImaging/myopari/main/myopari_launcher.sh) (needs `curl` and `unzip`)
+2. Run it:
+   - 🪟 **Windows:** double-click `myopari_launcher.bat`.
+   - 🐧 **Linux:** run `bash myopari_launcher.sh` in that folder.
+3. Wait for the first run to finish (several minutes, internet needed). The launcher:
+   - downloads the myopari source into a `myopari` folder next to the launcher (or uses the checkout it is in),
+   - installs [uv](https://docs.astral.sh/uv/) if needed and creates a Python 3.13 environment in `myopari/.venv`,
+   - installs `napari[pyside6,optional]`, `llama-cpp-python` (CPU or CUDA wheel, chosen from your NVIDIA driver) and myopari with its dependencies (`onnxruntime-gpu`, ...),
+   - downloads the ONNX model weights into `myopari/src/myopari/Resources/onnx` (~66 MB),
+   - opens napari with the myopari widget docked.
+4. The next times, run the same launcher: it skips the installation and opens napari with myopari immediately. ✅
+
+To rebuild the environment from scratch, run the launcher with `--reinstall`. To use another myopari branch or tag, set `MYOPARI_REF` (for example `MYOPARI_REF=v1.0.4`); `MYOPARI_PYTHON` selects another Python version. The launcher can also be run inside a myopari checkout, where it uses that source and creates `.venv` there.
+
+The plugin is also listed on the [napari hub](https://napari-hub.org/plugins/myopari).
+
 ## ⌨️ Installation Guide (Command Line)
 
-The commands below create a dedicated Conda environment, install napari, automatically select the appropriate CPU or CUDA wheel for `llama-cpp-python`, and install myopari:
+The commands below create a dedicated Conda environment, install the latest napari with the PySide6 Qt backend and the optional extras, automatically select the appropriate CPU or CUDA wheel for `llama-cpp-python`, and install myopari:
 
 ```bash
 conda create -y -n myopari python=3.13
 conda activate myopari
-pip install "napari[all]==0.7.1"
+python -m pip install "napari[pyside6,optional]"
 
 # Check your CUDA version. If nvidia-smi is unavailable, use the CPU command.
 # CPU:
-pip install "llama-cpp-python==0.3.36" \
+python -m pip install "llama-cpp-python==0.3.36" \
     --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
 # CUDA (replace cu130 with your CUDA wheel tag, for example cu118, cu121 or cu124):
-pip install "llama-cpp-python==0.3.36" \
+python -m pip install "llama-cpp-python==0.3.36" \
     --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cu130
-pip install myopari
+python -m pip install myopari
 
 napari
 ```
 
 After napari opens, select `Plugins → myopari → myopari`.
 
-## 🧩 Installation Guide *(No Code — Highly Recommended)*
-
-This is the easiest installation method; no terminal or programming experience is required. 🎉
-
-1. Download and install the official napari bundled app:
-   - 🪟 [Windows installer](https://github.com/napari/napari/releases/download/v0.7.1/napari-0.7.1-Windows-x86_64.exe)
-   - 🐧 [Linux installer](https://github.com/napari/napari/releases/download/v0.7.1/napari-0.7.1-Linux-x86_64.sh)
-   - 📘 [Official bundled-app guide](https://napari.org/0.7.1/tutorials/fundamentals/installation_bundle_conda.html)
-2. Before installing myopari, install `llama-cpp-python` using the installer for your operating system:
-   - 🪟 **Windows:** Download [install_llama2napari_windows.bat](https://github.com/QBioImaging/myopari/releases/download/v1.0.2/install_llama2napari_windows.bat), double-click it, and follow the prompts.
-   - 🐧 **Linux:** Download [install_llama2napari_linux.sh](https://github.com/QBioImaging/myopari/releases/download/v1.0.2/install_llama2napari_linux.sh), run it by bash, and follow the prompts.
-3. Open napari after the `llama-cpp-python` installation finishes.
-4. Go to `Plugins → Install/Uninstall Plugins`.
-5. Search for **myopari**.
-6. Click **Install** and restart napari when installation finishes.
-7. Open the plugin from `Plugins → myopari → myopari`. ✅
-
-The plugin is also listed on the [napari hub](https://napari-hub.org/plugins/myopari).
-
 ## 🛠️ Troubleshooting
 
 - **Segmentation runtime/provider issues:** Check whether `onnxruntime` or `onnxruntime-gpu` is installed (myopari depends on `onnxruntime-gpu[cuda,cudnn]`, which installs the CUDA and cuDNN runtime libraries from PyPI, so only an NVIDIA driver is needed; it falls back to the CPU when no CUDA GPU is available). If the GPU is not used, update the NVIDIA driver so that it supports the CUDA version of the installed ONNX Runtime build.
-- **Weights download fails or `.onnx` not found:** The NATA-Net weights are not part of the PyPI package. On the first segmentation myopari downloads [`NATA-Net_onnx.zip`](https://github.com/QBioImaging/myopari/releases/download/v1.0.2/NATA-Net_onnx.zip) (~66 MB), unzips it and deletes the zip. Check the internet connection and click **Segment** again. The files are stored in a per-user folder: `~/.local/share/myopari/onnx` on Linux, `%LOCALAPPDATA%\myopari\onnx` on Windows and `~/Library/Application Support/myopari/onnx` on macOS (versions 1.0.0 and 1.0.1 used `~/.myopari/onnx`, which is still read). To use another folder, set the environment variable `MYOPARI_WEIGHTS_DIR`. On a machine without internet, download the zip elsewhere and copy its `.onnx` files into that folder. The folder must be writable and have ~80 MB free.
-- **LLM report generation fails:** Install `llama-cpp-python==0.3.36` in napari's environment and ensure internet access is available for the first model download. Disable **Use LLM for report** to continue with standard report generation.
+- **Weights download fails or `.onnx` not found:** The NATA-Net weights are not part of the PyPI package. On the first segmentation myopari downloads [`NATA-Net_onnx.zip`](https://github.com/QBioImaging/myopari/releases/download/v1.0.2/NATA-Net_onnx.zip) (~66 MB), unzips it and deletes the zip. Check the internet connection and click **Segment** again. With the launcher they are downloaded at install time into `src/myopari/Resources/onnx` of the myopari folder. Otherwise the files are stored in a per-user folder: `~/.local/share/myopari/onnx` on Linux, `%LOCALAPPDATA%\myopari\onnx` on Windows and `~/Library/Application Support/myopari/onnx` on macOS (versions 1.0.0 and 1.0.1 used `~/.myopari/onnx`, which is still read). To use another folder, set the environment variable `MYOPARI_WEIGHTS_DIR`. On a machine without internet, download the zip elsewhere and copy its `.onnx` files into that folder. The folder must be writable and have ~80 MB free.
+- **LLM report generation fails:** Install `llama-cpp-python==0.3.36` in napari's environment (with the launcher: re-run it with `--reinstall`) and ensure internet access is available for the first model download. Disable **Use LLM for report** to continue with standard report generation.
 - **Plugin is missing after installation:** Restart napari and check `Plugins → Install/Uninstall Plugins` to confirm that myopari is installed and enabled.
 
 ## 🧪 Development
