@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "myopari"
-version = "1.0.1"
+version = "1.0.2"
 description = "User-Friendly AI Software for Automated Quantitative CMR Reporting on Low-Cost, Energy-Efficient Devices"
 readme = "README.md"
 authors = [
@@ -33,6 +33,7 @@ dependencies = [
     "scikit-image",
     "onnxruntime-gpu",
     "huggingface-hub",
+    "platformdirs",
     "napari-itk-io",
     "SimpleITK",
 ]

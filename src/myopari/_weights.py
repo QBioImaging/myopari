@@ -9,7 +9,12 @@ Search order for the weights directory:
 1. ``$MYOPARI_WEIGHTS_DIR`` if set (always used, and downloaded into if needed);
 2. ``Resources/onnx`` inside the package, if it already holds the file
    (development checkout);
-3. ``~/.myopari/onnx`` (default download location, always writable).
+3. the per-user data folder (default download location, always writable):
+   ``~/.local/share/myopari/onnx`` on Linux,
+   ``%LOCALAPPDATA%\\myopari\\onnx`` on Windows,
+   ``~/Library/Application Support/myopari/onnx`` on macOS;
+4. ``~/.myopari/onnx``, where versions 1.0.0 and 1.0.1 downloaded the weights
+   (still read so that nobody downloads them twice).
 """
 
 import os
@@ -19,11 +24,14 @@ import threading
 import urllib.request
 import zipfile
 
+from platformdirs import user_data_dir
+
 WEIGHTS_URL = "https://github.com/QBioImaging/myopari/releases/download/v1.0.2/NATA-Net_onnx.zip"
 
 ENV_VAR = "MYOPARI_WEIGHTS_DIR"
 BUNDLED_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Resources", "onnx")
-USER_DIR = os.path.join(os.path.expanduser("~"), ".myopari", "onnx")
+USER_DIR = os.path.join(user_data_dir("myopari", appauthor=False), "onnx")
+LEGACY_DIR = os.path.join(os.path.expanduser("~"), ".myopari", "onnx")  # myopari 1.0.0 / 1.0.1
 
 _lock = threading.Lock()
 
@@ -37,7 +45,7 @@ def find_weight(filename):
     candidates = []
     if os.environ.get(ENV_VAR):
         candidates.append(os.environ[ENV_VAR])
-    candidates += [BUNDLED_DIR, USER_DIR]
+    candidates += [BUNDLED_DIR, USER_DIR, LEGACY_DIR]
     for directory in candidates:
         path = os.path.join(directory, filename)
         if os.path.isfile(path) and os.path.getsize(path) > 0:
