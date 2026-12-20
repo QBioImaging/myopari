@@ -18,7 +18,7 @@
 
 <p align="center">
   <a href="#-introduction">Introduction</a> ·
-  <a href="#-installation-guide-no-code">Install</a> ·
+  <a href="#-installation-guide-no-code--highly-recommended">Install</a> ·
   <a href="#-usage">Usage</a> ·
   <a href="#-authors">Authors</a>
 </p>
@@ -97,27 +97,17 @@ The PDF opens with a banner (a rounded colour-gradient bar with the lab logo and
 
 **CINE and LGE of one patient.** Segment the short-axis CINE (`NATA_NET_CINE_SAX`) and the short-axis LGE (`NATA_NET_LGE_SAX` or `NATA_NET_LGE_SAX_INFARCT`) in the same session, then click **Create report**: when both segmentations exist as layers, the report combines them automatically. The CINE gives the volumes, ejection fraction, mass and the AHA analysis, the LGE adds a second preview and a **Late gadolinium enhancement** table (LV cavity and myocardium volume of that single phase, scar or infarction volume and fraction of the myocardium). The LGE is one cardiac phase, so its volumes are not used for the ejection fraction, and the LLM is told to take scar and infarction only from it. The report uses the most recent segmentation of each kind and the image and model that produced it, whatever is selected in the panel. Close the layer of one of them to report a single segmentation.
 
-## 🧩 Installation Guide (No Code)
+## 🧩 Installation Guide (No Code — Highly Recommended)
 
-This is the easiest installation method (highly recommended); no Conda, no `pip` and no programming experience are required. 🎉 One launcher file installs everything from the myopari source and opens napari with myopari ready to use:
+Just download and click. 🎉 No Conda, no `pip`, no programming needed.
 
-1. Create an empty folder (for example `C:\myopari` on Windows or `~/myopari` on Linux; keep the path short) and download the launcher for your operating system into it:
+1. Download the launcher for your system into an empty folder (keep the path short, e.g. `C:\myopari`):
    - 🪟 **Windows:** [myopari_launcher.bat](https://raw.githubusercontent.com/QBioImaging/myopari/main/myopari_launcher.bat) (right-click → *Save link as…*)
-   - 🐧 **Linux:** [myopari_launcher.sh](https://raw.githubusercontent.com/QBioImaging/myopari/main/myopari_launcher.sh) (needs `curl` and `unzip`)
-2. Run it:
-   - 🪟 **Windows:** double-click `myopari_launcher.bat`.
-   - 🐧 **Linux:** run `bash myopari_launcher.sh` in that folder.
-3. Wait for the first run to finish (several minutes, internet needed). The launcher:
-   - downloads the myopari source into a `myopari` folder next to the launcher (or uses the checkout it is in),
-   - installs [uv](https://docs.astral.sh/uv/) if needed and creates a Python 3.13 environment in `myopari/.venv`,
-   - installs `napari[pyside6,optional]`, `llama-cpp-python` (CPU or CUDA wheel, chosen from your NVIDIA driver) and myopari with its dependencies (`onnxruntime-gpu`, ...),
-   - downloads the ONNX model weights into `myopari/src/myopari/Resources/onnx` (~66 MB),
-   - opens napari with the myopari widget docked.
-4. The next times, run the same launcher: it skips the installation and opens napari with myopari immediately. ✅
+   - 🐧 **Linux:** [myopari_launcher.sh](https://raw.githubusercontent.com/QBioImaging/myopari/main/myopari_launcher.sh)
+2. Double-click it (Linux: `bash myopari_launcher.sh`).
+3. Wait a few minutes on the first run (internet needed). napari opens with myopari ready. ✅
 
-To rebuild the environment from scratch, run the launcher with `--reinstall`. To use another myopari branch or tag, set `MYOPARI_REF` (for example `MYOPARI_REF=v1.0.4`); `MYOPARI_PYTHON` selects another Python version. The launcher can also be run inside a myopari checkout, where it uses that source and creates `.venv` there.
-
-The plugin is also listed on the [napari hub](https://napari-hub.org/plugins/myopari).
+Next time, click the same file and myopari opens straight away. To reinstall from scratch, run it with `--reinstall`.
 
 ## ⌨️ Installation Guide (Command Line)
 
