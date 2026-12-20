@@ -111,21 +111,21 @@ Next time, click the same file and myopari opens straight away. To reinstall fro
 
 ## ⌨️ Installation Guide (Command Line)
 
-The commands below create a dedicated Conda environment, install the latest napari with the PySide6 Qt backend and the optional extras, automatically select the appropriate CPU or CUDA wheel for `llama-cpp-python`, and install myopari:
+The commands below use [uv](https://docs.astral.sh/uv/) (install it once: `curl -LsSf https://astral.sh/uv/install.sh | sh` on Linux/macOS, `powershell -c "irm https://astral.sh/uv/install.ps1 | iex"` on Windows). They create a Python 3.13 virtual environment, install the latest napari with the PySide6 Qt backend and the optional extras, select the appropriate CPU or CUDA wheel for `llama-cpp-python`, and install myopari:
 
 ```bash
-conda create -y -n myopari python=3.13
-conda activate myopari
-python -m pip install "napari[pyside6,optional]"
+uv venv --python 3.13 myopari-env
+source myopari-env/bin/activate      # Windows: myopari-env\Scripts\activate
+uv pip install "napari[pyside6,optional]"
 
 # Check your CUDA version. If nvidia-smi is unavailable, use the CPU command.
 # CPU:
-python -m pip install "llama-cpp-python==0.3.36" \
+uv pip install "llama-cpp-python==0.3.36" --only-binary llama-cpp-python \
     --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
 # CUDA (replace cu130 with your CUDA wheel tag, for example cu118, cu121 or cu124):
-python -m pip install "llama-cpp-python==0.3.36" \
+uv pip install "llama-cpp-python==0.3.36" --only-binary llama-cpp-python \
     --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cu130
-python -m pip install myopari
+uv pip install myopari
 
 napari
 ```
