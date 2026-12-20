@@ -547,14 +547,20 @@ class SegmentationWidget(QTabWidget):
                 self._append_report_log("LLM report option enabled. Preparing model...")
                 # load the image-reading model at once if the AHA plots will
                 # need it too, instead of loading twice
-                self.download_llm_model(vision=self.use_llm_for_aha.val)
-                self._append_report_log("Generating report with LLM...")
-                report_text = _llm.generate_report(
-                    self.llm,
-                    report_text,
-                    self._append_report_log,
-                    self._append_report_stream,
-                )
+                try:
+                    self.download_llm_model(vision=self.use_llm_for_aha.val)
+                except Exception as exc:
+                    # a failing LLM must not lose the report: use the plain one
+                    self.llm = None
+                    self._append_report_log(f"LLM unavailable: {exc}. Using the standard report.")
+                if self.llm is not None:
+                    self._append_report_log("Generating report with LLM...")
+                    report_text = _llm.generate_report(
+                        self.llm,
+                        report_text,
+                        self._append_report_log,
+                        self._append_report_stream,
+                    )
 
             self.latest_report = report_text
             self._append_report_log("Report created successfully.")
@@ -856,17 +862,22 @@ class SegmentationWidget(QTabWidget):
         aha_text = ""
         if aha and facts and self.use_llm_for_aha.val:
             self._append_report_log("Interpreting the AHA plots with the LLM...")
-            self.download_llm_model(vision=True)
-            aha_text = _llm.interpret_aha(
-                self.llm,
-                [_aha_plot.to_png_bytes(a["image"]) for a in aha],
-                facts["table"],
-                facts["context"],
-                facts["pixel_mm"],
-                facts["has_thickening"],
-                self._append_report_log,
-                self._append_report_stream,
-            )
+            try:
+                self.download_llm_model(vision=True)
+            except Exception as exc:
+                self.llm = None
+                self._append_report_log(f"LLM unavailable: {exc}. The AHA interpretation is skipped.")
+            if self.llm is not None:
+                aha_text = _llm.interpret_aha(
+                    self.llm,
+                    [_aha_plot.to_png_bytes(a["image"]) for a in aha],
+                    facts["table"],
+                    facts["context"],
+                    facts["pixel_mm"],
+                    facts["has_thickening"],
+                    self._append_report_log,
+                    self._append_report_stream,
+                )
         return {
             "clinical": _report.clinical_rows(
                 result["info_lines"] if self.external_info_files else [],

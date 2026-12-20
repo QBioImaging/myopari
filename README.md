@@ -129,8 +129,8 @@ This is the easiest installation method; no terminal or programming experience i
    - 🐧 [Linux installer](https://github.com/napari/napari/releases/download/v0.7.1/napari-0.7.1-Linux-x86_64.sh)
    - 📘 [Official bundled-app guide](https://napari.org/0.7.1/tutorials/fundamentals/installation_bundle_conda.html)
 2. Before installing myopari, install `llama-cpp-python` using the installer for your operating system:
-   - 🪟 **Windows:** Download [install_llama2napari_windows.bat](https://github.com/minhnhattrinh312/myopari/releases/download/v0.1.4/install_llama2napari_windows.bat), double-click it, and follow the prompts.
-   - 🐧 **Linux:** Download [install_llama2napari_linux.sh](https://github.com/minhnhattrinh312/myopari/releases/download/v0.1.4/install_llama2napari_linux.sh), run it by bash, and follow the prompts.
+   - 🪟 **Windows:** Download [install_llama2napari_windows.bat](https://github.com/QBioImaging/myopari/releases/download/v1.0.2/install_llama2napari_windows.bat), double-click it, and follow the prompts.
+   - 🐧 **Linux:** Download [install_llama2napari_linux.sh](https://github.com/QBioImaging/myopari/releases/download/v1.0.2/install_llama2napari_linux.sh), run it by bash, and follow the prompts.
 3. Open napari after the `llama-cpp-python` installation finishes.
 4. Go to `Plugins → Install/Uninstall Plugins`.
 5. Search for **myopari**.

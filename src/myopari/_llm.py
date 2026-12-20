@@ -1,5 +1,6 @@
 """Optional LLM (llama.cpp) helpers for report generation."""
 
+import os
 import re
 
 REPO_ID = "unsloth/gemma-4-E2B-it-GGUF"
@@ -124,12 +125,36 @@ def load_llm(log, vision=False):
             log(f"Image input unavailable, the LLM will only read text: {exc}")
 
     log(f"Loading LLM model: {model_path}")
-    llm = Llama(
-        model_path=model_path,
-        chat_handler=handler,
-        n_ctx=8192 if handler else 2048,  # images take ~800 tokens each
-        verbose=False,
-    )
+    # MYOPARI_LLM_VERBOSE=1 prints the llama.cpp log, to see why a load fails
+    verbose = os.environ.get("MYOPARI_LLM_VERBOSE") == "1"
+
+    def build(n_gpu_layers):
+        return Llama(
+            model_path=model_path,
+            chat_handler=handler,
+            n_ctx=8192 if handler else 2048,  # images take ~800 tokens each
+            n_gpu_layers=n_gpu_layers,
+            verbose=verbose,
+        )
+
+    try:
+        llm = build(-1)  # offload to the GPU when the build supports it
+    except Exception as exc:
+        # A native error (on Windows "WinError 0xe06d7363" is an uncaught C++
+        # exception of llama.cpp) is most often the GPU backend or its DLLs.
+        log(f"LLM could not load with the GPU backend ({exc}); retrying on the CPU...")
+        try:
+            llm = build(0)
+        except Exception as exc_cpu:
+            raise RuntimeError(
+                f"The LLM could not be loaded ({exc_cpu}). Check that "
+                "llama-cpp-python==0.3.36 matches your system, that there is "
+                "enough free memory, and set MYOPARI_LLM_VERBOSE=1 to see the "
+                "llama.cpp log. On Windows, error 0xc000001d (illegal "
+                "instruction) means the CPU lacks instructions (usually AVX2) "
+                "that the prebuilt llama-cpp-python wheel needs: build it from "
+                "source for this CPU, or run without the LLM."
+            ) from exc_cpu
     llm.myopari_vision = handler is not None
     log(f"LLM ready: {REPO_ID}/{FILENAME}")
     return llm
