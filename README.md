@@ -31,7 +31,7 @@ myopari is a [napari](https://napari.org/) plugin for cardiac MRI segmentation a
 
 ### ✨ Main features
 
-- 🧠 Built-in NATA-Net ONNX segmentation models for CINE and LGE (SAX, 2CH, 4CH, RAS, SAX infarct)
+- 🧠 Built-in NATA-Net ONNX segmentation models for CINE and LGE (SAX, 2CH, 4CH, RAS, SAX infarct). The code used to develop NATA-Net is at [minhnhattrinh312/NATA-Net](https://github.com/minhnhattrinh312/NATA-Net)
 - 🖥️ Local, edge-friendly ONNX inference: runs on a Raspberry Pi 5, a Jetson Nano or a desktop GPU, and falls back to the CPU when CUDA is unavailable
 - 🧊 Works with 2D images, 3D volumes and 4D (time series) cine data
 - 📥 Model weights are downloaded automatically on first use, so the PyPI package stays small
