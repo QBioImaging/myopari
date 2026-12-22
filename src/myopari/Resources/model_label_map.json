@@ -1,17 +1,118 @@
 {
-  "TIRAMISU_ACDC": {
+  "NATA_NET_CINE_SAX": {
     "label_groups": {
-      "right_ventricle": [1],
-      "myocardium": [2],
-      "left_ventricle": [3]
+      "left_ventricle": [
+        1
+      ],
+      "myocardium": [
+        2
+      ],
+      "right_ventricle": [
+        3
+      ]
     }
   },
-  "TIRAMISU_EMIDEC": {
+  "NATA_NET_CINE_2CH": {
     "label_groups": {
-      "cavity": [1],
-      "myocardium": [2, 3, 4],
-      "infarction": [3, 4],
-      "no_reflow": [4]
+      "left_ventricle": [
+        1
+      ],
+      "myocardium": [
+        2
+      ]
+    }
+  },
+  "NATA_NET_CINE_4CH": {
+    "label_groups": {
+      "left_ventricle": [
+        1
+      ],
+      "myocardium": [
+        2
+      ],
+      "right_ventricle": [
+        3
+      ],
+      "right_atrium": [
+        4
+      ],
+      "left_atrium": [
+        5
+      ]
+    }
+  },
+  "NATA_NET_LGE_SAX": {
+    "label_groups": {
+      "left_ventricle": [
+        1
+      ],
+      "myocardium": [
+        2,
+        3
+      ],
+      "scar": [
+        3
+      ],
+      "right_ventricle": [
+        4
+      ]
+    }
+  },
+  "NATA_NET_LGE_2CH": {
+    "label_groups": {
+      "left_ventricle": [
+        1
+      ],
+      "myocardium": [
+        2,
+        3
+      ],
+      "scar": [
+        3
+      ]
+    }
+  },
+  "NATA_NET_LGE_4CH": {
+    "label_groups": {
+      "left_ventricle": [
+        1
+      ],
+      "myocardium": [
+        2,
+        3
+      ],
+      "scar": [
+        3
+      ],
+      "right_ventricle": [
+        4
+      ]
+    }
+  },
+  "NATA_NET_LGE_RAS": {
+    "label_groups": {
+      "right_atrium": [
+        1
+      ]
+    }
+  },
+  "NATA_NET_LGE_SAX_INFARCT": {
+    "label_groups": {
+      "cavity": [
+        1
+      ],
+      "myocardium": [
+        2,
+        3,
+        4
+      ],
+      "infarction": [
+        3,
+        4
+      ],
+      "no_reflow": [
+        4
+      ]
     }
   }
 }

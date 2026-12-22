@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "myopari"
-version = "0.1.7"
+version = "1.0.6"
 description = "User-Friendly AI Software for Automated Quantitative CMR Reporting on Low-Cost, Energy-Efficient Devices"
 readme = "README.md"
-license = { text = "MIT" }
 authors = [
     { name = "Minh Nhat Trinh" },
     { name = "Teresa M Correia" },
 ]
+license = { text = "MIT" }
 requires-python = ">=3.9"
 classifiers = [
     "Development Status :: 2 - Pre-Alpha",
@@ -31,9 +31,11 @@ classifiers = [
 dependencies = [
     "napari",
     "scikit-image",
-    "onnxruntime-gpu",
+    "onnxruntime-gpu[cuda,cudnn]",
     "huggingface-hub",
+    "platformdirs",
     "napari-itk-io",
+    "SimpleITK",
 ]
 
 [project.entry-points."napari.manifest"]
@@ -49,7 +51,7 @@ where = ["src"]
 namespaces = false
 
 [tool.setuptools.package-data]
-myopari = ["napari.yaml", "Resources/*", "Resources/**/*"]
+myopari = ["napari.yaml", "Resources/*.json", "Resources/*.png"]
 
 [tool.black]
 line-length = 79

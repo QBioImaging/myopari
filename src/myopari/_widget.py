@@ -118,12 +118,18 @@ class Settings:
         self.set_func(val)
         if self.write_function is not None:
             change_func.connect(self.write_function)
-        settingLayout = QFormLayout()
-        settingLayout.setFormAlignment(Qt.AlignLeft)
-        lab = QLabel(name)
-        lab.setWordWrap(False)
-        settingLayout.addRow(sbox, lab)
-        layout.addLayout(settingLayout)
+        if dtype == bool:  # the label is the text of the check box
+            sbox.setText(name)
+            layout.addWidget(sbox)
+        elif isinstance(layout, QFormLayout):  # shared, aligned form
+            layout.addRow(name, sbox)
+        else:
+            settingLayout = QFormLayout()
+            settingLayout.setFormAlignment(Qt.AlignLeft)
+            lab = QLabel(name)
+            lab.setWordWrap(False)
+            settingLayout.addRow(lab, sbox)
+            layout.addLayout(settingLayout)
         self.sbox = sbox
 
     def set_min_max(self, vmin=0, vmax=3):
@@ -148,6 +154,7 @@ class Combo_box:
         width=150,
         write_function=None,
         read_function=None,
+        display_names=None,
     ):
         """
         Parameters
@@ -169,9 +176,13 @@ class Combo_box:
             Function/method that is executed on value change of the combobox
         read_function : function or method
             not implemented
+        display_names : dict, optional
+            Maps a choice name to the text shown in the combobox
+            (default: the name with "_" replaced by " ").
         """
         self.name = name
         self.write_function = write_function
+        self.display_names = display_names or {}
         self.create_combo_box(name, choices, userdata, width, layout)
         self.choices = choices
 
@@ -198,7 +209,7 @@ class Combo_box:
             userdata = list(choices._value2member_map_.keys())
         assert len(userdata) in (0, len(choices_names)), f"Uncorrect userdata in {self.name} Combobox"
         for idx, choice in enumerate(choices_names):
-            shown_text = choice.replace("_", " ")
+            shown_text = self.display_names.get(choice, choice.replace("_", " "))
             if len(userdata) == len(choices):
                 data = userdata[idx]
                 combo.addItem(shown_text, userData=data)
@@ -207,12 +218,15 @@ class Combo_box:
 
         # combo.setEditable(True)
         # combo.lineEdit().setAlignment(Qt.AlignCenter)
-        comboLayout = QFormLayout()
-        comboLayout.setFormAlignment(Qt.AlignLeft)
-        lab = QLabel(name)
-        lab.setWordWrap(False)
-        comboLayout.addRow(combo, lab)
-        layout.addLayout(comboLayout)
+        if isinstance(layout, QFormLayout):  # shared, aligned form
+            layout.addRow(name, combo)
+        else:
+            comboLayout = QFormLayout()
+            comboLayout.setFormAlignment(Qt.AlignLeft)
+            lab = QLabel(name)
+            lab.setWordWrap(False)
+            comboLayout.addRow(lab, combo)
+            layout.addLayout(comboLayout)
         if self.write_function is not None:
             combo.currentIndexChanged.connect(self.write_function)
         # combo.setFixedWidth(width)

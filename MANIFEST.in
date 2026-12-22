@@ -1,3 +1,6 @@
 include src/myopari/napari.yaml
 graft src/myopari/Resources
 recursive-include src/myopari/Resources *
+
+# weights are downloaded on first run (see src/myopari/_weights.py)
+prune src/myopari/Resources/onnx

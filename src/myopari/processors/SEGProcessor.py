@@ -12,12 +12,21 @@ from .functions_utils import *
 
 from enum import Enum
 
+from . import nata_utils
+from .. import _weights
+
 
 class SegModel(Enum):
-    """Supported reconstruction modes."""
+    """Supported segmentation models."""
 
-    TIRAMISU_ACDC = 0
-    TIRAMISU_EMIDEC = 1
+    NATA_NET_CINE_SAX = 0
+    NATA_NET_CINE_2CH = 1
+    NATA_NET_CINE_4CH = 2
+    NATA_NET_LGE_SAX = 3
+    NATA_NET_LGE_2CH = 4
+    NATA_NET_LGE_4CH = 5
+    NATA_NET_LGE_RAS = 6
+    NATA_NET_LGE_SAX_INFARCT = 7
 
 
 class EdgeDevice(Enum):
@@ -25,67 +34,111 @@ class EdgeDevice(Enum):
     RASBERRY_PI = 1
 
 
+# Names shown in the model combo box.
+MODEL_DISPLAY_NAMES = {
+    model.name: model.name.replace("NATA_NET", "NATA-Net").replace("_", " ")
+    for model in SegModel
+}
+
+# model -> (sequence, ONNX view, number of classes, myocardium label ids)
+# The ONNX file is ``NATA-Net_<sequence>_<view>.onnx`` in ``Resources/onnx``.
+NATA_MODELS = {
+    SegModel.NATA_NET_CINE_SAX: ("CINE", "SAX", 4, (2,)),
+    SegModel.NATA_NET_CINE_2CH: ("CINE", "2CH", 3, (2,)),
+    SegModel.NATA_NET_CINE_4CH: ("CINE", "4CH", 6, (2,)),
+    SegModel.NATA_NET_LGE_SAX: ("LGE", "SAX_SCAR", 5, (2, 3)),
+    SegModel.NATA_NET_LGE_2CH: ("LGE", "2CH", 4, (2, 3)),
+    SegModel.NATA_NET_LGE_4CH: ("LGE", "4CH", 5, (2, 3)),
+    SegModel.NATA_NET_LGE_RAS: ("LGE", "RAS", 2, ()),
+    # EMIDEC-style labels: 1 LV, 2 myocardium, 3 infarction, 4 no-reflow
+    SegModel.NATA_NET_LGE_SAX_INFARCT: ("LGE", "SAX_INFARCT", 5, (2, 3, 4)),
+}
+
+_session_cache = {}
+
+
+def _get_session(model_path, edge_device):
+    """Create an ONNX Runtime session, reusing it if it was the last one.
+
+    Only one session is kept alive to limit GPU memory use.
+    """
+    if edge_device == EdgeDevice.RASBERRY_PI.value:
+        providers = ["CPUExecutionProvider"]
+    else:
+        providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+    key = (model_path, tuple(providers))
+    if key not in _session_cache:
+        _session_cache.clear()
+        _session_cache[key] = ort.InferenceSession(
+            model_path, providers=providers
+        )
+    return _session_cache[key]
+
+
 class SEG_module:
     def __init__(self):
-        self.model_name = SegModel.TIRAMISU_ACDC.value
+        self.model_name = SegModel.NATA_NET_CINE_SAX.value
         self.myo_only = False
         self.edge_device = EdgeDevice.JETSON_NANO.value
 
+    def weights_available(self):
+        """True if the weights of the selected model are already on disk."""
+        cmr_type, view, _, _ = NATA_MODELS[SegModel(self.model_name)]
+        return _weights.find_weight(f"NATA-Net_{cmr_type}_{view}.onnx") is not None
+
     def segment(self, volume):
-        # volume have shape (H, W, D)
-        if self.model_name == SegModel.TIRAMISU_ACDC.value:
-            model_path = os.path.join(os.path.dirname(__file__), "../Resources/tiramisu_acdc_fp32.onnx")
-            if self.edge_device == EdgeDevice.RASBERRY_PI.value:
-                # self.device = torch.device("cpu")
-                provider = ["CPUExecutionProvider"]
-                self.model = ort.InferenceSession(model_path, providers=provider)
+        """NATA-Net segmentation of a (H, W, D) volume."""
+        return self.segment_sequence([volume])[0]
 
-            else:
-                # self.device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
-                provider = ["CUDAExecutionProvider", "CPUExecutionProvider"]
-                self.model = ort.InferenceSession(model_path, providers=provider)
-
-        elif self.model_name == SegModel.TIRAMISU_EMIDEC.value:
-            model_path = os.path.join(os.path.dirname(__file__), "../Resources/tiramisu_emidec_fp32.onnx")
-            if self.edge_device == EdgeDevice.RASBERRY_PI.value:
-                self.fb16 = False
-                # self.device = torch.device("cpu")
-                provider = ["CPUExecutionProvider"]
-                self.model = ort.InferenceSession(model_path, providers=provider)
-            else:
-                provider = ["CUDAExecutionProvider", "CPUExecutionProvider"]
-                # self.device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
-                self.model = ort.InferenceSession(model_path, providers=provider)
-
-        else:
+    def segment_sequence(self, volumes):
+        """NATA-Net segmentation of a list of (H, W, D) volumes (cardiac phases)."""
+        if self.model_name not in {m.value for m in SegModel}:
             raise ValueError(f"Model name {self.model_name} not supported")
-        # self.model.to(self.device)
-        # self.model.eval()
-        self.fp16 = False
-        self.onnx = True
-        self.device = "cpu"
-        data = preprocess_data_array(volume)
-        if self.model_name == SegModel.TIRAMISU_ACDC.value:
-            num_class = 4
-            seg_array = predict_data_model(
-                data,
-                self.model,
-                num_classes=num_class,
-                min_size_remove=800,
-                fp16=self.fp16,
-                device=self.device,
-                onnx=self.onnx,
-            ).astype(np.uint8)
-            if self.myo_only:
-                seg_array[seg_array != 2] = 0
-            return seg_array
-        elif self.model_name == SegModel.TIRAMISU_EMIDEC.value:
-            num_class = 5
-            seg_array = predict_data_model_emidec(
-                data, self.model, fp16=self.fp16, device=self.device, onnx=self.onnx
-            ).astype(np.uint8)
-            if self.myo_only:
-                seg_array[seg_array == 1] = 0
-                seg_array[seg_array >= 2] = 2
+        model = SegModel(self.model_name)
+        cmr_type, view, num_classes, myo_labels = NATA_MODELS[model]
 
-            return seg_array
+        # first run: downloads and unzips the weights if they are missing
+        model_path = _weights.ensure_weight(f"NATA-Net_{cmr_type}_{view}.onnx")
+        session = _get_session(model_path, self.edge_device)
+
+        is_infarct = model == SegModel.NATA_NET_LGE_SAX_INFARCT
+        results = []
+        for volume in volumes:
+            data = nata_utils.preprocess(volume)
+            prob = predict_patches_onnx_gpu(
+                data["image"], session, num_classes=num_classes, batch_size=4
+            )
+            # Bilinear resize of the probabilities, then argmax: (n, classes, H, W) -> original shape.
+            # All post-processing runs on the restored (original) volume.
+            seg = restore_mask(prob, data["restore_info"]).astype(np.uint8)
+            if is_infarct:
+                seg = nata_utils.postprocess_infarct(seg)
+            else:
+                # The voxel-count thresholds (small components, small scar)
+                # were set on the model grid (256 x 256). The restored volume
+                # has more voxels per area, so for the LGE scar they are
+                # scaled by that factor: unscaled, a small false scar that the
+                # model grid rejects (e.g. at the RV insertion point or the
+                # epicardial edge) survives. The CINE models keep theirs.
+                is_scar = model == SegModel.NATA_NET_LGE_SAX
+                area = (data["restore_info"]["original_dim"] / prob.shape[-1]) ** 2 if is_scar else 1.0
+                seg = nata_utils.postprocess_multiclass_volume(
+                    seg, min_size=round(200 * area), hole_area=round(100 * area)
+                )
+                if is_scar:
+                    # before the scar clean-up: scar labelled on other organs
+                    # (e.g. the kidney) must not count towards the scar ratio
+                    seg = nata_utils.keep_heart_components(seg)
+                    seg = nata_utils.remove_rv_junction_scar(seg)
+                    seg = nata_utils.postprocess_scar_3d(
+                        seg,
+                        min_ratio=0.03,
+                        min_scar_voxels=round(50 * area),
+                        min_component_voxels=round(5 * area),
+                    )
+            seg = seg.astype(np.uint8)
+            if self.myo_only and myo_labels:
+                seg[np.isin(seg, myo_labels)] = myo_labels[0]
+                seg[~np.isin(seg, myo_labels[:1])] = 0
+            results.append(seg)
+        return results

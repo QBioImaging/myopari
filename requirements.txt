@@ -1,6 +1,6 @@
 napari
 scikit-image
-onnxruntime-gpu
+onnxruntime-gpu[cuda,cudnn]
 huggingface-hub
 napari-itk-io
 --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cu130
