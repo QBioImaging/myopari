@@ -16,8 +16,8 @@
 # Later runs launch straight away. If the Rust package cannot be installed,
 # myopari still starts, with the slower Python code (same results).
 #
-# Without a terminal: double-click myopari.desktop, which fetches and runs this
-# file (see the README).
+# Without a terminal, in the Files app: right-click this file, make it executable
+# in Properties (once), then right-click -> "Run as a Program" (see the README).
 #
 # Outside a checkout, the source goes into ~/myopari-fast. To start again from
 # nothing, delete that folder.

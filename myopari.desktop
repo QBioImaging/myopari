@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Version=1.0
-Name=myopari
-Comment=Install (first time) and start myopari
-Icon=applications-science
-Exec=bash -c "mkdir -p ~/.local/share/myopari-fast; cd ~/.local/share/myopari-fast; if test ! -s launcher.sh; then wget -q -O part https://raw.githubusercontent.com/minhnhattrinh312/myopari/main/myopari_fast_launcher.sh; if test -s part; then mv part launcher.sh; fi; fi; if test -s launcher.sh; then cd ~; bash ~/.local/share/myopari-fast/launcher.sh; else echo Could not download myopari. Check the internet connection.; read -p Press-Enter-to-close. x; fi"
-Terminal=true
-Categories=Science;

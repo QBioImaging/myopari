@@ -34,7 +34,7 @@ myopari is a [napari](https://napari.org/) plugin for cardiac MRI segmentation a
 - 🧠 Built-in NATA-Net ONNX segmentation models for CINE and LGE (SAX, 2CH, 4CH, RAS, SAX infarct). The code used to develop NATA-Net is at [minhnhattrinh312/NATA-Net](https://github.com/minhnhattrinh312/NATA-Net)
 - 🖥️ Local, edge-friendly ONNX inference: runs on a Raspberry Pi 5, a Jetson Nano or a desktop GPU, and falls back to the CPU when CUDA is unavailable
 - 🧊 Works with 2D images, 3D volumes and 4D (time series) cine data
-- 🦀 Optional [Rust version](#-faster-version-rust-by-double-click) of the pre/post-processing for faster segmentation
+- 🦀 Optional [Rust version](#-faster-version-rust-one-file) of the pre/post-processing for faster segmentation
 - 📥 Model weights are downloaded automatically on first use, so the PyPI package stays small
 - 🫀 Optional myocardium-only segmentation
 - 📊 Per-class volume measurements and myocardium mass estimates
@@ -112,32 +112,23 @@ Just download and click. 🎉 No Conda, no `pip`, no programming needed.
 
 Next time, click the same file and myopari opens straight away. To reinstall from scratch, run it with `--reinstall`.
 
-### 🦀 Faster version (Rust), by double-click
+### 🦀 Faster version (Rust), one file
 
 The same segmentation, faster. On a 30-phase CINE short-axis series with an NVIDIA RTX 4070 SUPER, segmentation took about 12 s with Rust and 32 s without it. The masks were checked to be identical on the CPU of an x86-64 Linux machine.
 
-No terminal needed; the computer needs internet and you may need its administrator password. The Rust part is downloaded ready-made from the [releases](https://github.com/minhnhattrinh312/myopari/releases) of the repository, so no compiler is needed. If that download fails, the launcher builds it instead (on Windows this installs the Visual Studio C++ Build Tools, several GB).
+Download **one file** and run it. No terminal commands, no ZIP file; the computer needs internet and you may need its administrator password. The file downloads everything else, including the ready-made Rust part, so no compiler is needed. If that Rust download fails, it builds that part instead (on Windows this installs the Visual Studio C++ Build Tools, several GB).
 
-First [download the ZIP file](https://github.com/minhnhattrinh312/myopari/archive/refs/heads/main.zip) and extract it (right-click → *Extract*).
+1. Download the file for your system (right-click the link → *Save link as…*):
+   - 🪟 **Windows** (10 or 11, 64-bit): [myopari_fast_launcher.bat](https://raw.githubusercontent.com/minhnhattrinh312/myopari/main/myopari_fast_launcher.bat)
+   - 🐧 **Linux** (Ubuntu): [myopari_fast_launcher.sh](https://raw.githubusercontent.com/minhnhattrinh312/myopari/main/myopari_fast_launcher.sh)
+2. Run it:
+   - **Windows:** double-click the file. If Windows shows *Windows protected your PC*, press **More info → Run anyway**. Answer **Yes** when Windows asks for permission.
+   - **Linux:** in the *Files* app, right-click the file → **Properties** and switch on **Executable as Program** (on Ubuntu 22.04: tab **Permissions** → **Allow executing file as program**). This is needed only once. Then right-click the file → **Run as a Program**, and type your password when asked.
+3. Wait on the first run (it downloads several GB). napari opens with myopari ready. ✅
 
-**Windows** (10 or 11, 64-bit)
+A text window shows the progress; keep it open while you use myopari. Next time, run the same file the same way.
 
-1. In the extracted folder, double-click `myopari_fast_launcher.bat`.
-2. If Windows shows *Windows protected your PC*, press **More info → Run anyway**.
-3. Answer **Yes** when Windows asks for permission. The first run downloads several GB.
-
-**Linux** (Ubuntu)
-
-1. Drag `myopari.desktop` from the extracted folder onto your Desktop.
-2. Right-click it on the Desktop → **Allow Launching** (only once).
-3. Double-click it, and type your password when asked.
-
-A text window shows the progress; keep it open while you use myopari. Next time, double-click the same file.
-
-**Update or install again from scratch**
-
-- **Windows:** download and extract a new ZIP file, then double-click the `.bat` file in it. To only reinstall, delete the `.venv-fast` folder next to the `.bat` file.
-- **Linux:** delete the folders `myopari-fast` and `.local/share/myopari-fast` (hidden, press <kbd>Ctrl</kbd>+<kbd>H</kbd>) in your home folder, then double-click `myopari.desktop`.
+To update or install again from scratch, delete the `myopari-fast` folder in your user folder (Windows: `C:\Users\<your name>`; Linux: *Home*), then run the file again.
 
 ## ⌨️ Installation Guide (Command Line)
 
