@@ -3,11 +3,13 @@
 import numpy as np
 import scipy.ndimage as ndi
 
+from ._accel import accelerated
 from .functions_utils import crop_resize_image
 
 RESIZE_DIM = 256
 
 
+@accelerated(np.float32)
 def anisodiff3(stack, niter=1, kappa=50, gamma=0.015, step=(1.0, 1.0, 1.0)):
     """3D Perona-Malik anisotropic diffusion (conduction function 1)."""
     out = stack.astype(np.float32)
@@ -31,22 +33,66 @@ def anisodiff3(stack, niter=1, kappa=50, gamma=0.015, step=(1.0, 1.0, 1.0)):
     return out
 
 
-def n4_bias_correction_3d(volume, shrink_factor=2):
-    """N4 bias-field correction; the field is estimated on a shrunk copy."""
+@accelerated(np.float32)
+def _n4_log_bias_field(image, mask, spacing, origin, max_iterations, work_units):
+    """ITK's N4 on (z, y, x) arrays: the log of the bias field found in `mask`.
+
+    2D arrays are accepted too; they always run in ITK.
+
+    ITK's result depends on its thread count. The Rust version takes it as
+    `work_units`; ITK reads its own setting.
+    """
     import SimpleITK as sitk
 
-    itk = sitk.GetImageFromArray(volume.astype(np.float32))
-    itk_shrunk = sitk.Shrink(itk, [1, shrink_factor, shrink_factor])
-    mask_shrunk = sitk.OtsuThreshold(itk_shrunk, 0, 1, 200)
+    itk_image = sitk.GetImageFromArray(image)
+    itk_image.SetSpacing(spacing)
+    itk_image.SetOrigin(origin)
+    itk_mask = sitk.GetImageFromArray(mask)
+    itk_mask.CopyInformation(itk_image)
 
     corrector = sitk.N4BiasFieldCorrectionImageFilter()
-    corrector.SetMaximumNumberOfIterations([50, 50, 30, 20])
-    corrector.Execute(itk_shrunk, mask_shrunk)
+    corrector.SetMaximumNumberOfIterations(max_iterations)
+    corrector.Execute(itk_image, itk_mask)
+    return sitk.GetArrayFromImage(corrector.GetLogBiasFieldAsImage(itk_image))
 
-    log_bias = corrector.GetLogBiasFieldAsImage(itk_shrunk)
+
+def n4_bias_correction_3d(volume, shrink_factor=2):
+    """N4 bias-field correction; the field is estimated on a shrunk copy.
+
+    A single slice (a 2D image) is corrected in 2D: the spline cannot be fitted
+    along an axis with only one voxel.
+    """
+    import SimpleITK as sitk
+
+    image = volume.astype(np.float32)
+    shrink = [1, shrink_factor, shrink_factor]  # ITK order: our z axis first
+    if image.shape[2] == 1:
+        image, shrink = image[:, :, 0], shrink[1:]
+    itk = sitk.GetImageFromArray(image)
+    itk_shrunk = sitk.Shrink(itk, shrink)
+    mask_shrunk = sitk.OtsuThreshold(itk_shrunk, 0, 1, 200)
+
+    field = _n4_log_bias_field(
+        sitk.GetArrayFromImage(itk_shrunk),
+        sitk.GetArrayFromImage(mask_shrunk),
+        itk_shrunk.GetSpacing(),
+        itk_shrunk.GetOrigin(),
+        [50, 50, 30, 20],
+        sitk.ProcessObject.GetGlobalDefaultNumberOfThreads(),
+    )
+    log_bias = sitk.GetImageFromArray(field)
+    log_bias.CopyInformation(itk_shrunk)
     log_bias_full = sitk.Resample(log_bias, itk)
     corrected = sitk.Divide(itk, sitk.Exp(log_bias_full))
-    return sitk.GetArrayFromImage(corrected).astype(np.float32)
+    return sitk.GetArrayFromImage(corrected).astype(np.float32).reshape(volume.shape)
+
+
+@accelerated(np.float32)
+def _clip_and_scale(image, low_perc, high_perc):
+    """Clip to two percentiles, then scale to [0, 1]."""
+    low, high = np.percentile(image, [low_perc, high_perc])
+    image = np.clip(image, low, high)
+    return (image - image.min()) / (image.max() - image.min())
 
 
 def normalize(volume):
@@ -56,9 +102,7 @@ def normalize(volume):
     """
     enhanced = anisodiff3(volume)
     enhanced = n4_bias_correction_3d(enhanced)
-    low, high = np.percentile(enhanced, [0.5, 99.5])
-    enhanced = np.clip(enhanced, low, high)
-    return (enhanced - enhanced.min()) / (enhanced.max() - enhanced.min())
+    return _clip_and_scale(enhanced, 0.5, 99.5)
 
 
 def preprocess(volume):
@@ -76,6 +120,7 @@ def _drop_small_components(mask, max_size):
     return keep[labels]
 
 
+@accelerated(np.uint8)
 def postprocess_multiclass_volume(volume, min_size=200, hole_area=100):
     """Per class: drop small components, then fill small holes."""
     out = np.zeros_like(volume)
@@ -89,6 +134,7 @@ def postprocess_multiclass_volume(volume, min_size=200, hole_area=100):
     return out
 
 
+@accelerated(np.uint8)
 def keep_heart_components(
     pred,
     lv_label=1,
@@ -123,6 +169,7 @@ def keep_heart_components(
     return out.astype(pred.dtype)
 
 
+@accelerated(np.uint8)
 def remove_rv_junction_scar(
     pred,
     myo_label=2,
@@ -156,6 +203,7 @@ def remove_rv_junction_scar(
     return out
 
 
+@accelerated(np.uint8)
 def postprocess_scar_3d(
     pred,
     lv_label=1,
@@ -203,6 +251,7 @@ def postprocess_scar_3d(
     return out
 
 
+@accelerated(np.uint8)
 def trim_unannotated_slices(seg, min_coverage=0.9, myo_labels=(2,)):
     """Zero every slice outside the longest run of slices whose LV is ringed by myocardium (largest LV area wins).
 
@@ -271,6 +320,7 @@ def remove_small_infarction(seg, min_fraction=0.025):
     return seg
 
 
+@accelerated(np.uint8)
 def remove_small_mvo(seg, min_voxels=20):
     """Relabel small 3D no-reflow components as infarction.
 

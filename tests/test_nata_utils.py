@@ -1,8 +1,14 @@
 """Tests for the LGE heart-only clean-up."""
 
 import numpy as np
+import scipy.ndimage as ndi
 
-from myopari.processors.nata_utils import keep_heart_components, remove_rv_junction_scar
+from myopari.processors.nata_utils import (
+    keep_heart_components,
+    n4_bias_correction_3d,
+    preprocess,
+    remove_rv_junction_scar,
+)
 
 
 def _ring(vol, z, cx, cy, r_in=6, r_out=10):
@@ -66,3 +72,14 @@ def test_without_rv_or_scar_nothing_changes():
     seg[seg == 4] = 0
     assert np.array_equal(remove_rv_junction_scar(seg), seg)
     assert np.array_equal(remove_rv_junction_scar(np.zeros((8, 8, 2), np.uint8)), np.zeros((8, 8, 2), np.uint8))
+
+
+def test_single_slice_image_is_preprocessed():
+    rng = np.random.default_rng(0)
+    volume = ndi.gaussian_filter(rng.random((96, 80)), 2)[:, :, np.newaxis].astype(np.float32) * 800
+
+    corrected = n4_bias_correction_3d(volume)
+    data = preprocess(volume)
+
+    assert corrected.shape == volume.shape and np.isfinite(corrected).all()
+    assert data["image"].shape == (1, 1, 256, 256) and np.isfinite(data["image"]).all()

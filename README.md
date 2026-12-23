@@ -132,6 +132,15 @@ napari
 
 After napari opens, select `Plugins → myopari → myopari`.
 
+### 🦀 Optional: faster pre/post-processing (Rust)
+
+The Rust package `myopari-core` replaces the NumPy/SciPy diffusion, intensity scaling, resizing and mask clean-up, with the same results. myopari uses it when it is installed and the Python code otherwise; `MYOPARI_NO_RUST=1` switches it off. To build it from a clone of this repository, with [Rust](https://rustup.rs) installed and the virtual environment in `.venv`:
+
+```bash
+uv pip install maturin
+.venv/bin/maturin develop --release --uv -m rust/myopari-core/Cargo.toml
+```
+
 ## 🛠️ Troubleshooting
 
 - **Segmentation runtime/provider issues:** Check whether `onnxruntime` or `onnxruntime-gpu` is installed (myopari depends on `onnxruntime-gpu[cuda,cudnn]`, which installs the CUDA and cuDNN runtime libraries from PyPI, so only an NVIDIA driver is needed; it falls back to the CPU when no CUDA GPU is available). If the GPU is not used, update the NVIDIA driver so that it supports the CUDA version of the installed ONNX Runtime build.

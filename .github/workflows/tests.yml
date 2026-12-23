@@ -1,0 +1,41 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CORE: rust/myopari-core/Cargo.toml
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v7
+      - name: Install (CPU onnxruntime instead of the CUDA one)
+        run: |
+          sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3
+          uv venv --python 3.13 .venv
+          uv pip install "napari[pyside6]" scikit-image onnxruntime huggingface-hub platformdirs napari-itk-io SimpleITK pytest maturin
+          uv pip install --no-deps -e .
+      - name: Rust unit tests
+        run: PYO3_PYTHON=$PWD/.venv/bin/python cargo test --no-default-features --manifest-path $CORE
+      - name: Python tests without the Rust package
+        run: .venv/bin/python -m pytest tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+      - name: Python tests with the Rust package
+        run: |
+          .venv/bin/maturin develop --release --uv -m $CORE
+          .venv/bin/python -c "import myopari_core"
+          .venv/bin/python -m pytest tests
+        env:
+          QT_QPA_PLATFORM: offscreen

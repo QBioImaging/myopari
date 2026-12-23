@@ -38,6 +38,10 @@ dependencies = [
     "SimpleITK",
 ]
 
+[project.optional-dependencies]
+# Rust versions of the pre/post-processing (rust/myopari-core)
+fast = ["myopari-core>=0.1.0"]
+
 [project.entry-points."napari.manifest"]
 myopari = "myopari:napari.yaml"
 
