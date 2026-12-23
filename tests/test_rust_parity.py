@@ -390,8 +390,13 @@ def _same_info(got, expected):
     for s, entry in expected.items():
         assert list(got[s]) == list(entry), s
         for key, value in entry.items():
-            if key in ("centre", "septum") and value is not None:
+            if key == "centre":
                 np.testing.assert_array_equal(got[s][key], value)
+            elif key == "septum" and value is not None:
+                # NumPy's AVX-512 arctan2 can differ from libm in the last bit,
+                # which near 0 degrees also turns 0 into 360
+                turn = (got[s][key] - value + 180) % 360 - 180
+                assert abs(turn) < 1e-9, (s, key, got[s][key], value)
             else:
                 assert got[s][key] == value, (s, key)
 
