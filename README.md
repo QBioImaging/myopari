@@ -109,6 +109,26 @@ Just download and click. 🎉 No Conda, no `pip`, no programming needed.
 
 Next time, click the same file and myopari opens straight away. To reinstall from scratch, run it with `--reinstall`.
 
+### 🦀 Faster version (Rust), by double-click
+
+Same results, faster segmentation. No terminal needed; the computer needs internet and you need its administrator password.
+
+First, on the GitHub page of this repository press **Code → Download ZIP**, then extract the ZIP file (right-click → *Extract*).
+
+**Windows** (10 or 11, 64-bit)
+
+1. In the extracted folder, double-click `myopari_fast_launcher.bat`.
+2. If Windows shows *Windows protected your PC*, press **More info → Run anyway**.
+3. Answer **Yes** when Windows asks for permission. The first run downloads several GB.
+
+**Linux** (Ubuntu)
+
+1. Drag `myopari.desktop` from the extracted folder onto your Desktop.
+2. Right-click it on the Desktop → **Allow Launching** (only once).
+3. Double-click it, and type your password when asked.
+
+A text window shows the progress; keep it open while you use myopari. Next time, double-click the same file. To install again from scratch, delete the `myopari-fast` folder in your home folder (on Windows also the `.venv-fast` folder next to the `.bat` file).
+
 ## ⌨️ Installation Guide (Command Line)
 
 The commands below use [uv](https://docs.astral.sh/uv/) (install it once: `curl -LsSf https://astral.sh/uv/install.sh | sh` on Linux/macOS, `powershell -c "irm https://astral.sh/uv/install.ps1 | iex"` on Windows). They create a Python 3.13 virtual environment, install the latest napari with the PySide6 Qt backend and the optional extras, select the appropriate CPU or CUDA wheel for `llama-cpp-python`, and install myopari:

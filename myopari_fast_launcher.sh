@@ -15,10 +15,16 @@
 # Later runs launch straight away. If the Rust package cannot be installed,
 # myopari still starts, with the slower Python code (same results).
 #
+# Without a terminal: double-click myopari.desktop, which fetches and runs this
+# file (see the README).
+#
+# Outside a checkout, the source goes into ~/myopari-fast. To start again from
+# nothing, delete that folder.
+#
 # Usage:   bash myopari_fast_launcher.sh [--reinstall] [napari arguments...]
 #            --reinstall  rebuild the environment (also after a source update)
-# Env:     MYOPARI_REPO=QBioImaging/myopari  GitHub repository to download
-#          MYOPARI_REF=main                  branch or tag to download
+# Env:     MYOPARI_REPO, MYOPARI_REF          GitHub repository and branch to
+#                                             download instead of the default
 #          MYOPARI_PYTHON=3.13               Python version of the environment
 #          MYOPARI_SETUP_ONLY=1              install, but do not start napari
 #
@@ -31,9 +37,12 @@ NAPARI_SPEC="napari[pyside6,optional]"
 LLAMA_SPEC="llama-cpp-python==0.3.36"
 LLAMA_INDEX="https://abetlen.github.io/llama-cpp-python/whl"
 PYTHON_VERSION="${MYOPARI_PYTHON:-3.13}"
-REPO="${MYOPARI_REPO:-QBioImaging/myopari}"
-REF="${MYOPARI_REF:-main}"
-archive_url="https://github.com/${REPO}/archive/${REF}.zip"
+# "repository:branch" to try, in order: the first one with the Rust code is used
+if [[ -n "${MYOPARI_REPO:-}${MYOPARI_REF:-}" ]]; then
+    SOURCES=("${MYOPARI_REPO:-minhnhattrinh312/myopari}:${MYOPARI_REF:-main}")
+else
+    SOURCES=(minhnhattrinh312/myopari:main minhnhattrinh312/myopari:myopari-rust)
+fi
 # oldest Rust that builds myopari-core (rust-version in its Cargo.toml)
 MIN_RUST_MINOR=85
 
@@ -44,7 +53,17 @@ if [[ "${1:-}" == "--reinstall" ]]; then
 fi
 
 download_dir=""
-trap 'if [[ -n "$download_dir" ]]; then rm -rf -- "$download_dir"; fi' EXIT
+on_exit() {
+    local status=$?
+    if [[ -n "$download_dir" ]]; then rm -rf -- "$download_dir"; fi
+    # a window opened by double-click would close before the message is read
+    if [[ $status -ne 0 && -t 0 ]]; then
+        echo
+        echo "myopari could not start. See the message above."
+        read -r -p "Press Enter to close this window." || true
+    fi
+}
+trap on_exit EXIT
 
 is_myopari_dir() {
     [[ -f "$1/pyproject.toml" && -d "$1/src/myopari" ]]
@@ -53,9 +72,12 @@ is_myopari_dir() {
 # ---------------------------------------------------------------------------
 # 1. System packages a new machine may lack
 # ---------------------------------------------------------------------------
+# Run as administrator; on a desktop the password is asked in a dialog window.
 as_root() {
     if [[ $(id -u) -eq 0 ]]; then
         "$@"
+    elif [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] && command -v pkexec >/dev/null 2>&1; then
+        pkexec "$@"
     elif command -v sudo >/dev/null 2>&1; then
         sudo "$@"
     else
@@ -74,22 +96,36 @@ QT_LIBRARIES=(
     libxcb-render-util.so.0:libxcb-render-util0
 )
 
+has_wheel() {
+    compgen -G "$script_dir/wheels/myopari_core-*.whl" >/dev/null \
+        || compgen -G "$project_dir/wheels/myopari_core-*.whl" >/dev/null
+}
+
+# Everything in one go, so the password is asked only once.
 install_system_packages() {
-    local missing=() command libraries entry
+    local missing=() command libraries entry compiler=""
     for command in curl unzip; do
         command -v "$command" >/dev/null 2>&1 || missing+=("$command")
     done
+    # a C linker, to build the Rust package
+    if ! command -v cc >/dev/null 2>&1 && ! has_wheel; then
+        compiler=yes
+    fi
     if command -v apt-get >/dev/null 2>&1; then
         libraries="$(PATH="$PATH:/sbin:/usr/sbin" ldconfig -p 2>/dev/null || true)"
         for entry in "${QT_LIBRARIES[@]}"; do
             [[ "$libraries" == *"${entry%%:*}"* ]] || missing+=("${entry#*:}")
         done
+        if [[ -n "$compiler" ]]; then missing+=(build-essential); fi
         if [[ ${#missing[@]} -gt 0 ]]; then
             echo "Installing system packages: ${missing[*]}"
-            as_root apt-get update
-            as_root apt-get install -y ca-certificates "${missing[@]}"
+            # a new system may be updating itself: wait for it to finish
+            as_root sh -c "apt-get update && apt-get -o DPkg::Lock::Timeout=900 install -y ca-certificates ${missing[*]}"
         fi
-    elif [[ ${#missing[@]} -gt 0 ]]; then
+        return 0
+    fi
+    if [[ -n "$compiler" ]]; then missing+=(gcc); fi
+    if [[ ${#missing[@]} -gt 0 ]]; then
         echo "Installing system packages: ${missing[*]}"
         if command -v dnf >/dev/null 2>&1; then
             as_root dnf install -y "${missing[@]}" xcb-util-cursor
@@ -108,7 +144,7 @@ install_c_compiler() {
     command -v cc >/dev/null 2>&1 && return 0
     echo "Installing a C compiler (needed to build the Rust package)..."
     if command -v apt-get >/dev/null 2>&1; then
-        as_root apt-get update && as_root apt-get install -y build-essential
+        as_root sh -c "apt-get update && apt-get -o DPkg::Lock::Timeout=900 install -y build-essential"
     elif command -v dnf >/dev/null 2>&1; then
         as_root dnf install -y gcc
     elif command -v pacman >/dev/null 2>&1; then
@@ -129,7 +165,7 @@ if is_myopari_dir "$script_dir"; then
 elif is_myopari_dir "$PWD"; then
     project_dir="$PWD"
 else
-    project_dir="$PWD/myopari"
+    project_dir="$HOME/myopari-fast"
 fi
 
 venv_dir="$project_dir/.venv-fast"
@@ -167,9 +203,10 @@ launch() {
         echo "Setup finished (MYOPARI_SETUP_ONLY=1)."
         exit 0
     fi
-    echo "Launching napari with myopari..."
+    echo "Launching napari with myopari... (keep this window open)"
     # Also available from the napari menu: Plugins -> myopari -> myopari.
-    exec "$python_exe" -m napari -w myopari "$@"
+    "$python_exe" -m napari -w myopari "$@"
+    exit $?
 }
 
 # the newest kernel: an older myopari-core does not count as installed
@@ -187,13 +224,31 @@ fi
 
 install_system_packages
 
-if [[ ! -d "$project_dir" ]]; then
+download_source() {
+    local source repo ref part number=0
     # Keep extraction on the same filesystem as the destination.
-    download_dir="$(mktemp -d "$PWD/.myopari-download.XXXXXX")"
-    echo "Downloading myopari ($REPO, $REF)..."
-    curl -fL --retry 3 "$archive_url" -o "$download_dir/myopari.zip"
-    unzip -q "$download_dir/myopari.zip" -d "$download_dir"
-    mv "$download_dir"/myopari-* "$project_dir"
+    download_dir="$(mktemp -d "$(dirname "$project_dir")/.myopari-download.XXXXXX")"
+    for source in "${SOURCES[@]}"; do
+        repo="${source%%:*}"
+        ref="${source#*:}"
+        number=$((number + 1))
+        part="$download_dir/$number"
+        mkdir "$part"
+        echo "Downloading myopari ($repo, $ref)..."
+        curl -fL --retry 3 "https://github.com/$repo/archive/$ref.zip" -o "$part/myopari.zip" || continue
+        unzip -q "$part/myopari.zip" -d "$part"
+        if compgen -G "$part/myopari-*/rust/myopari-core/Cargo.toml" >/dev/null; then
+            mv "$part"/myopari-*/ "$project_dir"
+            return 0
+        fi
+    done
+    echo "Error: could not download the myopari source with the Rust code." >&2
+    echo "       Check the internet connection, then try again." >&2
+    return 1
+}
+
+if [[ ! -d "$project_dir" ]]; then
+    download_source
 fi
 
 if ! is_myopari_dir "$project_dir"; then
@@ -203,8 +258,7 @@ fi
 core_dir="$project_dir/rust/myopari-core"
 if [[ ! -f "$core_dir/Cargo.toml" ]]; then
     echo "Error: $project_dir has no rust/myopari-core folder, so it has no Rust code." >&2
-    echo "       Use a source folder that has it, or set MYOPARI_REPO and MYOPARI_REF" >&2
-    echo "       to a branch that does (and remove the folder above if it was downloaded)." >&2
+    echo "       Delete or rename that folder, then start again." >&2
     exit 1
 fi
 

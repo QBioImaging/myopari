@@ -2,7 +2,7 @@
 rem ===========================================================================
 rem  myopari launcher with the Rust kernels, i.e. myopari[fast] (Windows 10/11 x64)
 rem
-rem  Works on a new machine. Double-click it, or run it from a terminal. This
+rem  Works on a new machine: double-click it (no terminal knowledge needed). This
 rem  .bat starts PowerShell, which runs the code below the marker line at the
 rem  bottom of this file. It:
 rem    1. gets the myopari source (the checkout it is in, else downloads it),
@@ -17,10 +17,13 @@ rem    6. downloads the model weights and launches napari with myopari.
 rem  Later runs launch straight away. If the Rust package cannot be installed,
 rem  myopari still starts, with the slower Python code (same results).
 rem
+rem  Outside a checkout, the source goes into %USERPROFILE%\myopari-fast. To
+rem  start again from nothing, delete that folder.
+rem
 rem  Usage:  myopari_fast_launcher.bat [--reinstall] [napari arguments...]
 rem            --reinstall  rebuild the environment (also after a source update)
-rem  Env:    MYOPARI_REPO=QBioImaging/myopari  GitHub repository to download
-rem          MYOPARI_REF=main                  branch or tag to download
+rem  Env:    MYOPARI_REPO, MYOPARI_REF          GitHub repository and branch to
+rem                                              download instead of the default
 rem          MYOPARI_PYTHON=3.13               Python version of the environment
 rem          MYOPARI_SETUP_ONLY=1              install, but do not start napari
 rem
@@ -29,8 +32,9 @@ rem  myopari-core is never installed by name from PyPI, only from these files.
 rem ===========================================================================
 setlocal
 set "MYOPARI_SCRIPT_DIR=%~dp0"
+set "MYOPARI_SCRIPT=%~f0"
 set "MYOPARI_ARGS=%*"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$t=[IO.File]::ReadAllText('%~f0'); $i=$t.IndexOf('#'+'#POWERSHELL#'+'#'); & ([scriptblock]::Create($t.Substring($i)))"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$t=[IO.File]::ReadAllText($env:MYOPARI_SCRIPT); $i=$t.IndexOf('#'+'#POWERSHELL#'+'#'); & ([scriptblock]::Create($t.Substring($i)))"
 set "RC=%errorlevel%"
 if not "%RC%"=="0" (
     echo.
@@ -47,9 +51,14 @@ $NapariSpec    = 'napari[pyside6,optional]'
 $LlamaSpec     = 'llama-cpp-python==0.3.36'
 $LlamaIndex    = 'https://abetlen.github.io/llama-cpp-python/whl'
 $PythonVersion = if ($env:MYOPARI_PYTHON) { $env:MYOPARI_PYTHON } else { '3.13' }
-$Ref           = if ($env:MYOPARI_REF) { $env:MYOPARI_REF } else { 'main' }
-$Repo          = if ($env:MYOPARI_REPO) { $env:MYOPARI_REPO } else { 'QBioImaging/myopari' }
-$ArchiveUrl    = "https://github.com/$Repo/archive/$Ref.zip"
+# "repository:branch" to try, in order: the first one with the Rust code is used
+if ($env:MYOPARI_REPO -or $env:MYOPARI_REF) {
+    $Repo = if ($env:MYOPARI_REPO) { $env:MYOPARI_REPO } else { 'minhnhattrinh312/myopari' }
+    $Ref  = if ($env:MYOPARI_REF) { $env:MYOPARI_REF } else { 'main' }
+    $Sources = @("${Repo}:$Ref")
+} else {
+    $Sources = @('minhnhattrinh312/myopari:main', 'minhnhattrinh312/myopari:myopari-rust')
+}
 # oldest Rust that builds myopari-core (rust-version in its Cargo.toml)
 $MinRustMinor  = 85
 $ScriptDir     = "$env:MYOPARI_SCRIPT_DIR".TrimEnd('\')
@@ -173,19 +182,32 @@ try {
     $here = (Get-Location).Path
     if (Test-MyopariDir $ScriptDir)  { $ProjectDir = $ScriptDir }
     elseif (Test-MyopariDir $here)   { $ProjectDir = $here }
-    else                             { $ProjectDir = Join-Path $here 'myopari' }
+    else                             { $ProjectDir = Join-Path $env:USERPROFILE 'myopari-fast' }
 
     if (-not (Test-Path $ProjectDir)) {
-        $tmp = Join-Path $here ".myopari-download-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+        $tmp = Join-Path (Split-Path $ProjectDir) ".myopari-download-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
         New-Item -ItemType Directory -Path $tmp | Out-Null
         try {
-            Write-Host "Downloading myopari ($Ref)..."
-            Invoke-WebRequest -Uri $ArchiveUrl -OutFile (Join-Path $tmp 'myopari.zip') -UseBasicParsing
-            Expand-Archive -Path (Join-Path $tmp 'myopari.zip') -DestinationPath $tmp
-            $extracted = Get-ChildItem $tmp -Directory | Where-Object Name -like 'myopari-*' | Select-Object -First 1
-            Move-Item $extracted.FullName $ProjectDir
+            foreach ($source in $Sources) {
+                $repo, $ref = $source -split ':', 2
+                $part = Join-Path $tmp ([guid]::NewGuid().ToString('N').Substring(0, 8))
+                New-Item -ItemType Directory -Path $part | Out-Null
+                $zip = Join-Path $part 'myopari.zip'
+                Write-Host "Downloading myopari ($repo, $ref)..."
+                try { Invoke-WebRequest -Uri "https://github.com/$repo/archive/$ref.zip" -OutFile $zip -UseBasicParsing }
+                catch { continue }
+                Expand-Archive -Path $zip -DestinationPath $part
+                $extracted = Get-ChildItem $part -Directory | Where-Object Name -like 'myopari-*' | Select-Object -First 1
+                if ($extracted -and (Test-Path (Join-Path $extracted.FullName 'rust\myopari-core\Cargo.toml'))) {
+                    Move-Item $extracted.FullName $ProjectDir
+                    break
+                }
+            }
         } finally {
             Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        if (-not (Test-Path $ProjectDir)) {
+            throw 'Could not download the myopari source with the Rust code. Check the internet connection, then try again.'
         }
     }
     if (-not (Test-MyopariDir $ProjectDir)) {
@@ -194,9 +216,7 @@ try {
 
     $CoreDir = Join-Path $ProjectDir 'rust\myopari-core'
     if (-not (Test-Path (Join-Path $CoreDir 'Cargo.toml'))) {
-        throw ("$ProjectDir has no rust\myopari-core folder, so it has no Rust code. Use a source folder " +
-               'that has it, or set MYOPARI_REPO and MYOPARI_REF to a branch that does ' +
-               '(and remove the folder above if it was downloaded).')
+        throw "$ProjectDir has no rust\myopari-core folder, so it has no Rust code. Delete or rename that folder, then start again."
     }
 
     Set-Location $ProjectDir
@@ -255,7 +275,7 @@ try {
             Write-Host 'Setup finished (MYOPARI_SETUP_ONLY=1).'
             exit 0
         }
-        Write-Host 'Launching napari with myopari...'
+        Write-Host 'Launching napari with myopari... (keep this window open)'
         # Also available from the napari menu: Plugins -> myopari -> myopari.
         & $PythonExe -m napari -w myopari @NapariArgs
         exit $LASTEXITCODE
