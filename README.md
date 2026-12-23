@@ -111,7 +111,7 @@ Next time, click the same file and myopari opens straight away. To reinstall fro
 
 ### 🦀 Faster version (Rust), by double-click
 
-Same results, faster segmentation. No terminal needed; the computer needs internet and you need its administrator password.
+Same results, faster segmentation. No terminal needed; the computer needs internet and you need its administrator password. The Rust part is downloaded ready-made from the releases of this repository, so no compiler is needed.
 
 First, on the GitHub page of this repository press **Code → Download ZIP**, then extract the ZIP file (right-click → *Extract*).
 

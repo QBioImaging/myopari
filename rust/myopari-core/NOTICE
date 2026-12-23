@@ -1,0 +1,23 @@
+myopari-core is distributed under the MIT License (LICENSE).
+
+src/n4.rs is derived from the N4 bias field correction of the Insight Toolkit
+(ITK) 5.4, ported from C++ to Rust and modified. Those parts are under the
+Apache License, Version 2.0 (LICENSE-ITK). The NOTICE file of ITK follows.
+
+---
+
+ITK Software Licenses
+=====================
+
+The copyright of the Insight Toolkit (ITK) is held by:
+
+> Copyright 1999-2019    Insight Software Consortium
+>
+> Copyright 2020-present NumFOCUS
+
+This software is distributed under the Apache 2.0 License.
+
+See [LICENSE](../../LICENSE) file for details.
+
+Vendored third party software are copyrighted with licenses compatible with the Apache 2.0 License.
+For details, see the [licenses.md file](Documentation/docs/licenses.md).
