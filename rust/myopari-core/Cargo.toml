@@ -1,0 +1,28 @@
+[package]
+name = "myopari-core"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Rust pre/post-processing kernels for the myopari napari plugin"
+license = "MIT"
+readme = "README.md"
+
+[lib]
+name = "myopari_core"
+# rlib lets `cargo test` link the crate
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["extension-module"]
+# off for `cargo test --no-default-features`, which has to link libpython
+extension-module = ["pyo3/extension-module"]
+
+[dependencies]
+ndarray = "0.17"
+numpy = "0.30"
+pyo3 = { version = "0.30", features = ["abi3-py39"] }
+rayon = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1

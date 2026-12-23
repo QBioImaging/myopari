@@ -5,6 +5,8 @@ from skimage.morphology import remove_small_objects
 # from radiomics import featureextractor
 from skimage.transform import resize
 
+from ._accel import accelerated
+
 # import onnxruntime as ort
 
 # def extract_radiomics_features(image_sitk, mask_sitk, label=2):
@@ -146,6 +148,38 @@ def make_volume(ndarray, voxel_spacing):
     return volume
 
 
+@accelerated(np.float32, np.float64)
+def _nonzero_bounds(image):
+    """First and last index of the non-zero voxels along each axis."""
+    nz = np.nonzero(image)
+    return np.min(nz, axis=1), np.max(nz, axis=1)
+
+
+@accelerated(np.float32, np.float64)
+def _resize_slices(image, new_dim):
+    """Bilinear resize of the slices of (H, W, Z) to (new_dim, new_dim)."""
+    return resize(
+        image,
+        (new_dim, new_dim, image.shape[2]),
+        order=1,  # Linear interpolation
+        anti_aliasing=True,
+    )
+
+
+@accelerated(np.float32, ndim=4)
+def _resize_argmax(prob, dim):
+    """Resize (Z, C, H, W) probabilities bilinearly, then argmax: (dim, dim, Z)."""
+    prob = resize(
+        prob,
+        (*prob.shape[:2], dim, dim),
+        order=1,  # bilinear on the probabilities
+        mode="edge",
+        anti_aliasing=True,
+        preserve_range=True,
+    )
+    return prob.argmax(axis=1).transpose(1, 2, 0).astype(np.int16)
+
+
 def crop_resize_image(image, new_dim=256):
     """
     Process a 3D numpy image by removing non-zero background, cropping to square,
@@ -159,12 +193,8 @@ def crop_resize_image(image, new_dim=256):
         - processed_image: Processed image of shape (new_dim, new_dim, z)
         - restore_info: Dict containing original_shape, crop_index, original_dim, new_dim
     """
-    # Step 1: Remove non-zero background using np.nonzero
-    nz = np.nonzero(image)
-
-    # Get min and max indices
-    min_indices = np.min(nz, axis=1)
-    max_indices = np.max(nz, axis=1)
+    # Step 1: Remove the zero background
+    min_indices, max_indices = _nonzero_bounds(image)
 
     # Create crop index for non-zero region
     crop_index = tuple(slice(imin, imax + 1) for imin, imax in zip(min_indices, max_indices))
@@ -196,12 +226,7 @@ def crop_resize_image(image, new_dim=256):
     current_dim = square.shape[0]
 
     if current_dim != new_dim:
-        resized = resize(
-            square,
-            (new_dim, new_dim, square.shape[2]),
-            order=1,  # Linear interpolation
-            anti_aliasing=True,
-        )
+        resized = _resize_slices(square, new_dim)
         # Ensure output dtype matches input
         resized = resized.astype(square.dtype)
     else:
@@ -273,15 +298,7 @@ def restore_mask(processed_mask, restore_info):
     original_dim = restore_info["original_dim"]
 
     if processed_mask.ndim == 4:
-        prob = resize(
-            processed_mask,
-            (*processed_mask.shape[:2], original_dim, original_dim),
-            order=1,  # bilinear on the probabilities
-            mode="edge",
-            anti_aliasing=True,
-            preserve_range=True,
-        )
-        processed_mask = prob.argmax(axis=1).transpose(1, 2, 0)  # (H, W, Z)
+        processed_mask = _resize_argmax(processed_mask, original_dim)  # (H, W, Z)
 
     current_dim = processed_mask.shape[0]
     if current_dim != original_dim:

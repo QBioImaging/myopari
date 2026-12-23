@@ -6,6 +6,7 @@ ort.preload_dlls(directory="")
 print(ort.get_available_providers())
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 
 # import the functions_utils module
 from .functions_utils import *
@@ -54,7 +55,25 @@ NATA_MODELS = {
     SegModel.NATA_NET_LGE_SAX_INFARCT: ("LGE", "SAX_INFARCT", 5, (2, 3, 4)),
 }
 
+# cardiac phases preprocessed at the same time; more is hardly faster and uses more memory
+PREPROCESS_WORKERS = 8
+
 _session_cache = {}
+
+
+def _preprocess_all(volumes):
+    """Yield `nata_utils.preprocess` of each volume, in order.
+
+    Several volumes are preprocessed in parallel threads (N4 takes most of the
+    time), and the caller can run the model on the first ones while the others
+    are still being preprocessed. The results do not depend on the threads.
+    """
+    workers = min(PREPROCESS_WORKERS, os.cpu_count() or 1, len(volumes))
+    if workers < 2:
+        yield from map(nata_utils.preprocess, volumes)
+        return
+    with ThreadPoolExecutor(workers) as pool:
+        yield from pool.map(nata_utils.preprocess, volumes)
 
 
 def _get_session(model_path, edge_device):
@@ -103,8 +122,7 @@ class SEG_module:
 
         is_infarct = model == SegModel.NATA_NET_LGE_SAX_INFARCT
         results = []
-        for volume in volumes:
-            data = nata_utils.preprocess(volume)
+        for data in _preprocess_all(volumes):
             prob = predict_patches_onnx_gpu(
                 data["image"], session, num_classes=num_classes, batch_size=4
             )
