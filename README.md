@@ -34,6 +34,7 @@ myopari is a [napari](https://napari.org/) plugin for cardiac MRI segmentation a
 - 🧠 Built-in NATA-Net ONNX segmentation models for CINE and LGE (SAX, 2CH, 4CH, RAS, SAX infarct). The code used to develop NATA-Net is at [minhnhattrinh312/NATA-Net](https://github.com/minhnhattrinh312/NATA-Net)
 - 🖥️ Local, edge-friendly ONNX inference: runs on a Raspberry Pi 5, a Jetson Nano or a desktop GPU, and falls back to the CPU when CUDA is unavailable
 - 🧊 Works with 2D images, 3D volumes and 4D (time series) cine data
+- 🦀 Optional [Rust version](#-faster-version-rust-by-double-click) of the pre/post-processing for faster segmentation
 - 📥 Model weights are downloaded automatically on first use, so the PyPI package stays small
 - 🫀 Optional myocardium-only segmentation
 - 📊 Per-class volume measurements and myocardium mass estimates
@@ -85,6 +86,8 @@ Some `NATA_NET_LGE_SAX_INFARCT` groups intentionally overlap: infarction and no-
 6. Optionally enable **Myocardium only**.
 7. Click **Segment**. On the very first run the model weights are downloaded automatically (internet needed, once). The result appears as a new labels layer named `segmentation_<input_layer_name>_<count>`.
 
+**A single 2D slice** can be segmented too. The mask clean-up removes small connected structures (200 voxels or fewer, counted over the whole volume), so on one slice a small structure, for example near the apex or the base, can be missing although the same slice keeps it when the whole 3D volume is segmented.
+
 ### 📝 Create a report
 
 After segmentation:
@@ -111,9 +114,11 @@ Next time, click the same file and myopari opens straight away. To reinstall fro
 
 ### 🦀 Faster version (Rust), by double-click
 
-Same results, faster segmentation. No terminal needed; the computer needs internet and you need its administrator password. The Rust part is downloaded ready-made from the releases of this repository, so no compiler is needed.
+The same segmentation, faster. On a 30-phase CINE short-axis series with an NVIDIA RTX 4070 SUPER, segmentation took about 12 s with Rust and 32 s without it. The masks were checked to be identical on the CPU of an x86-64 Linux machine.
 
-First, on the GitHub page of this repository press **Code → Download ZIP**, then extract the ZIP file (right-click → *Extract*).
+No terminal needed; the computer needs internet and you may need its administrator password. The Rust part is downloaded ready-made from the [releases](https://github.com/minhnhattrinh312/myopari/releases) of the repository, so no compiler is needed. If that download fails, the launcher builds it instead (on Windows this installs the Visual Studio C++ Build Tools, several GB).
+
+First [download the ZIP file](https://github.com/minhnhattrinh312/myopari/archive/refs/heads/main.zip) and extract it (right-click → *Extract*).
 
 **Windows** (10 or 11, 64-bit)
 
@@ -127,7 +132,12 @@ First, on the GitHub page of this repository press **Code → Download ZIP**, th
 2. Right-click it on the Desktop → **Allow Launching** (only once).
 3. Double-click it, and type your password when asked.
 
-A text window shows the progress; keep it open while you use myopari. Next time, double-click the same file. To install again from scratch, delete the `myopari-fast` folder in your home folder (on Windows also the `.venv-fast` folder next to the `.bat` file).
+A text window shows the progress; keep it open while you use myopari. Next time, double-click the same file.
+
+**Update or install again from scratch**
+
+- **Windows:** download and extract a new ZIP file, then double-click the `.bat` file in it. To only reinstall, delete the `.venv-fast` folder next to the `.bat` file.
+- **Linux:** delete the folders `myopari-fast` and `.local/share/myopari-fast` (hidden, press <kbd>Ctrl</kbd>+<kbd>H</kbd>) in your home folder, then double-click `myopari.desktop`.
 
 ## ⌨️ Installation Guide (Command Line)
 
@@ -154,7 +164,19 @@ After napari opens, select `Plugins → myopari → myopari`.
 
 ### 🦀 Optional: faster pre/post-processing (Rust)
 
-The Rust package `myopari-core` replaces the NumPy/SciPy diffusion, intensity scaling, resizing and mask clean-up, with the same results. myopari uses it when it is installed and the Python code otherwise; `MYOPARI_NO_RUST=1` switches it off. To build it from a clone of this repository, with [Rust](https://rustup.rs) installed and the virtual environment in `.venv`:
+The Rust package `myopari-core` replaces the NumPy, SciPy and ITK code of the anisotropic diffusion, N4 bias correction, intensity scaling, resizing and mask clean-up, with the same results. myopari uses it when it is installed and the Python code otherwise; `MYOPARI_NO_RUST=1` switches it off.
+
+The myopari release on PyPI (1.0.7) does not use it yet, so install myopari from GitHub, then the ready-made wheel (Linux x86-64 and arm64, Windows x64, macOS). Run this in the environment made above:
+
+```bash
+uv pip install "myopari @ https://github.com/minhnhattrinh312/myopari/archive/refs/heads/main.zip"
+uv pip install --no-index --no-deps "myopari-core==0.1.0" \
+    --find-links https://github.com/minhnhattrinh312/myopari/releases/download/core-v0.1.0/index.html
+```
+
+On Windows PowerShell, write each command on one line, without the `\`.
+
+To build it yourself instead, from a clone of this repository, with [Rust](https://rustup.rs) installed and the virtual environment in `.venv`:
 
 ```bash
 uv pip install maturin
@@ -176,11 +198,15 @@ cd myopari
 python -m venv .venv && source .venv/bin/activate
 python -m pip install -e .
 pre-commit install            # Black, isort, Flake8 and napari plugin checks
-python -m pytest tests        # unit tests for AHA plots, LLM prompts and PDF layout
+python -m pytest tests        # unit tests; the Rust parity tests are skipped without myopari-core
 python plugin_test.py         # opens napari with the widget for manual checks
 ```
 
 De-identified sample images for manual testing are in `data/` (ACDC, EMIDEC, and the CINE/LGE short-axis examples). Use only de-identified data, and do not commit generated reports unless they are intentional examples.
+
+**Rust kernels** ([rust/myopari-core](rust/myopari-core)): after a change, rebuild with `maturin develop` (see above), then run the tests again. `plugin_test.py` uses the Rust kernels when `myopari-core` is installed in the same environment.
+
+**Publishing the wheels:** raise `version` in `rust/myopari-core/Cargo.toml`, commit and push, then push the tag `core-v<version>`. GitHub Actions builds the wheels for all platforms and puts them into a release, where the launchers download the one matching the version of their source. Without a new version the launchers keep installing the old wheel. Also update the version in the command-line instructions above.
 
 ## 👥 Authors
 

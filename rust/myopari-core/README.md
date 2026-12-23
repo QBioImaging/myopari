@@ -8,6 +8,10 @@ myopari, which is used when this package is not installed or when
 
 `src/n4.rs` is derived from ITK (Copyright NumFOCUS, Apache License 2.0).
 
+Ready-made wheels are in the `core-v<version>`
+[releases](https://github.com/minhnhattrinh312/myopari/releases); see the
+[main README](https://github.com/minhnhattrinh312/myopari#readme) to install one.
+
 Build it into the project's virtual environment, from the repository root:
 
 ```bash
