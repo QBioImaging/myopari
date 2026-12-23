@@ -1,0 +1,333 @@
+#!/usr/bin/env bash
+# ============================================================================
+# myopari launcher with the Rust kernels, i.e. myopari[fast] (Linux, x86-64)
+#
+# Works on a new machine. It:
+#   1. installs the missing system packages (curl, unzip, a C linker and the
+#      libraries Qt needs) with the system package manager (asks for sudo),
+#   2. gets the myopari source (the checkout it is in, else downloads it),
+#   3. creates a Python 3.13 environment (.venv-fast) with uv,
+#   4. installs napari, llama-cpp-python (CPU or CUDA) and myopari,
+#   5. installs the Rust package myopari-core: a ready-made wheel from a
+#      "wheels" folder next to this file or in the source if there is one,
+#      else it installs Rust and builds it from the source,
+#   6. downloads the model weights and launches napari with myopari.
+# Later runs launch straight away. If the Rust package cannot be installed,
+# myopari still starts, with the slower Python code (same results).
+#
+# Usage:   bash myopari_fast_launcher.sh [--reinstall] [napari arguments...]
+#            --reinstall  rebuild the environment (also after a source update)
+# Env:     MYOPARI_REPO=QBioImaging/myopari  GitHub repository to download
+#          MYOPARI_REF=main                  branch or tag to download
+#          MYOPARI_PYTHON=3.13               Python version of the environment
+#          MYOPARI_SETUP_ONLY=1              install, but do not start napari
+#
+# A GPU needs the NVIDIA driver; this script does not install it.
+# myopari-core is never installed by name from PyPI, only from these files.
+# ============================================================================
+set -euo pipefail
+
+NAPARI_SPEC="napari[pyside6,optional]"
+LLAMA_SPEC="llama-cpp-python==0.3.36"
+LLAMA_INDEX="https://abetlen.github.io/llama-cpp-python/whl"
+PYTHON_VERSION="${MYOPARI_PYTHON:-3.13}"
+REPO="${MYOPARI_REPO:-QBioImaging/myopari}"
+REF="${MYOPARI_REF:-main}"
+archive_url="https://github.com/${REPO}/archive/${REF}.zip"
+# oldest Rust that builds myopari-core (rust-version in its Cargo.toml)
+MIN_RUST_MINOR=85
+
+reinstall=0
+if [[ "${1:-}" == "--reinstall" ]]; then
+    reinstall=1
+    shift
+fi
+
+download_dir=""
+trap 'if [[ -n "$download_dir" ]]; then rm -rf -- "$download_dir"; fi' EXIT
+
+is_myopari_dir() {
+    [[ -f "$1/pyproject.toml" && -d "$1/src/myopari" ]]
+}
+
+# ---------------------------------------------------------------------------
+# 1. System packages a new machine may lack
+# ---------------------------------------------------------------------------
+as_root() {
+    if [[ $(id -u) -eq 0 ]]; then
+        "$@"
+    elif command -v sudo >/dev/null 2>&1; then
+        sudo "$@"
+    else
+        echo "Error: run this once as root, or install: $*" >&2
+        return 1
+    fi
+}
+
+# "library file:Debian package", for what Qt loads at start-up
+QT_LIBRARIES=(
+    libGL.so.1:libgl1 libEGL.so.1:libegl1 libfontconfig.so.1:libfontconfig1
+    libdbus-1.so.3:libdbus-1-3 libglib-2.0.so.0:libglib2.0-0
+    libxkbcommon-x11.so.0:libxkbcommon-x11-0 libxcb-cursor.so.0:libxcb-cursor0
+    libxcb-icccm.so.4:libxcb-icccm4 libxcb-keysyms.so.1:libxcb-keysyms1
+    libxcb-shape.so.0:libxcb-shape0 libxcb-image.so.0:libxcb-image0
+    libxcb-render-util.so.0:libxcb-render-util0
+)
+
+install_system_packages() {
+    local missing=() command libraries entry
+    for command in curl unzip; do
+        command -v "$command" >/dev/null 2>&1 || missing+=("$command")
+    done
+    if command -v apt-get >/dev/null 2>&1; then
+        libraries="$(PATH="$PATH:/sbin:/usr/sbin" ldconfig -p 2>/dev/null || true)"
+        for entry in "${QT_LIBRARIES[@]}"; do
+            [[ "$libraries" == *"${entry%%:*}"* ]] || missing+=("${entry#*:}")
+        done
+        if [[ ${#missing[@]} -gt 0 ]]; then
+            echo "Installing system packages: ${missing[*]}"
+            as_root apt-get update
+            as_root apt-get install -y ca-certificates "${missing[@]}"
+        fi
+    elif [[ ${#missing[@]} -gt 0 ]]; then
+        echo "Installing system packages: ${missing[*]}"
+        if command -v dnf >/dev/null 2>&1; then
+            as_root dnf install -y "${missing[@]}" xcb-util-cursor
+        elif command -v pacman >/dev/null 2>&1; then
+            as_root pacman -Sy --needed --noconfirm "${missing[@]}" xcb-util-cursor
+        elif command -v zypper >/dev/null 2>&1; then
+            as_root zypper install -y "${missing[@]}" libxcb-cursor0
+        else
+            echo "Error: unknown package manager. Please install: ${missing[*]}" >&2
+            exit 1
+        fi
+    fi
+}
+
+install_c_compiler() {
+    command -v cc >/dev/null 2>&1 && return 0
+    echo "Installing a C compiler (needed to build the Rust package)..."
+    if command -v apt-get >/dev/null 2>&1; then
+        as_root apt-get update && as_root apt-get install -y build-essential
+    elif command -v dnf >/dev/null 2>&1; then
+        as_root dnf install -y gcc
+    elif command -v pacman >/dev/null 2>&1; then
+        as_root pacman -Sy --needed --noconfirm gcc
+    elif command -v zypper >/dev/null 2>&1; then
+        as_root zypper install -y gcc
+    else
+        return 1
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# 2. Locate or download the myopari source
+# ---------------------------------------------------------------------------
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if is_myopari_dir "$script_dir"; then
+    project_dir="$script_dir"
+elif is_myopari_dir "$PWD"; then
+    project_dir="$PWD"
+else
+    project_dir="$PWD/myopari"
+fi
+
+venv_dir="$project_dir/.venv-fast"
+python_exe="$venv_dir/bin/python"
+marker="$venv_dir/.myopari_fast_installed"
+
+# Download the ONNX weights (NATA-Net) into the myopari folder, once. The
+# package finds them there on its own (Resources/onnx inside the source tree).
+# A failure is not fatal: myopari downloads them on first use instead.
+fetch_weights() {
+    "$python_exe" - <<'PY' || echo "[WARN] Could not download the model weights now; myopari will retry on first use."
+import os, tempfile
+from myopari import _weights as w
+
+target = w.BUNDLED_DIR
+os.makedirs(target, exist_ok=True)
+if any(f.lower().endswith(".onnx") for f in os.listdir(target)):
+    print("[OK] ONNX model weights already in", target)
+else:
+    print("Downloading ONNX model weights to", target, "...")
+    fd, zip_path = tempfile.mkstemp(suffix=".zip", dir=target)
+    os.close(fd)
+    try:
+        w._download(w.WEIGHTS_URL, zip_path, print)
+        names = w._extract_onnx(zip_path, target)
+        print("[OK] Model weights ready:", ", ".join(names))
+    finally:
+        os.remove(zip_path)
+PY
+}
+
+launch() {
+    fetch_weights
+    if [[ "${MYOPARI_SETUP_ONLY:-0}" == "1" ]]; then
+        echo "Setup finished (MYOPARI_SETUP_ONLY=1)."
+        exit 0
+    fi
+    echo "Launching napari with myopari..."
+    # Also available from the napari menu: Plugins -> myopari -> myopari.
+    exec "$python_exe" -m napari -w myopari "$@"
+}
+
+# the newest kernel: an older myopari-core does not count as installed
+rust_ready() {
+    "$python_exe" -c "import myopari_core; myopari_core.n4_log_bias_field" >/dev/null 2>&1
+}
+
+# ---------------------------------------------------------------------------
+# 3. Already installed? Launch straight away
+# ---------------------------------------------------------------------------
+if [[ $reinstall -eq 0 && -f "$marker" && -x "$python_exe" ]] \
+    && "$python_exe" -c "import napari, myopari" >/dev/null 2>&1 && rust_ready; then
+    launch "$@"
+fi
+
+install_system_packages
+
+if [[ ! -d "$project_dir" ]]; then
+    # Keep extraction on the same filesystem as the destination.
+    download_dir="$(mktemp -d "$PWD/.myopari-download.XXXXXX")"
+    echo "Downloading myopari ($REPO, $REF)..."
+    curl -fL --retry 3 "$archive_url" -o "$download_dir/myopari.zip"
+    unzip -q "$download_dir/myopari.zip" -d "$download_dir"
+    mv "$download_dir"/myopari-* "$project_dir"
+fi
+
+if ! is_myopari_dir "$project_dir"; then
+    echo "Error: $project_dir is not a myopari source folder." >&2
+    exit 1
+fi
+core_dir="$project_dir/rust/myopari-core"
+if [[ ! -f "$core_dir/Cargo.toml" ]]; then
+    echo "Error: $project_dir has no rust/myopari-core folder, so it has no Rust code." >&2
+    echo "       Use a source folder that has it, or set MYOPARI_REPO and MYOPARI_REF" >&2
+    echo "       to a branch that does (and remove the folder above if it was downloaded)." >&2
+    exit 1
+fi
+
+cd "$project_dir"
+echo "Setting up myopari with Python $PYTHON_VERSION in $venv_dir ..."
+
+# ---------------------------------------------------------------------------
+# 4. uv and the virtual environment
+# ---------------------------------------------------------------------------
+# Include uv's default install directory, including on subsequent script runs.
+export PATH="$HOME/.local/bin:$PATH"
+if ! command -v uv >/dev/null 2>&1; then
+    curl -LsSf https://astral.sh/uv/install.sh | sh
+fi
+
+if [[ $reinstall -eq 1 ]]; then
+    rm -rf -- "$venv_dir"
+fi
+rm -f "$marker"
+uv venv --python "$PYTHON_VERSION" --allow-existing "$venv_dir"
+uv_pip=(uv pip install --python "$python_exe")
+
+# ---------------------------------------------------------------------------
+# 5. Detect the CUDA version supported by the NVIDIA driver (if any)
+# ---------------------------------------------------------------------------
+cuda_version=""
+cuda_tag=""
+if command -v nvidia-smi >/dev/null 2>&1; then
+    cuda_version="$(
+        nvidia-smi 2>/dev/null \
+            | grep -oE 'CUDA( UMD)? Version: [0-9]+\.[0-9]+' \
+            | awk 'NR == 1 { print $NF }' || true
+    )"
+fi
+
+if [[ -n "$cuda_version" ]]; then
+    echo "[OK] NVIDIA driver supports CUDA $cuda_version"
+    cuda_code=$((10#${cuda_version%%.*} * 100 + 10#${cuda_version#*.}))
+    # Newest llama-cpp-python wheel that the installed driver can run.
+    if ((cuda_code >= 1108)); then cuda_tag="cu118"; fi
+    if ((cuda_code >= 1201)); then cuda_tag="cu121"; fi
+    if ((cuda_code >= 1202)); then cuda_tag="cu122"; fi
+    if ((cuda_code >= 1203)); then cuda_tag="cu123"; fi
+    if ((cuda_code >= 1204)); then cuda_tag="cu124"; fi
+    if ((cuda_code >= 1205)); then cuda_tag="cu125"; fi
+    if ((cuda_code >= 1300)); then cuda_tag="cu130"; fi
+    if ((cuda_code >= 1302)); then cuda_tag="cu132"; fi
+else
+    echo "[INFO] No NVIDIA GPU / CUDA detected; using the CPU wheel."
+fi
+
+# ---------------------------------------------------------------------------
+# 6. Dependencies and myopari (from source)
+# ---------------------------------------------------------------------------
+echo "Installing napari (PySide6 + optional extras)..."
+"${uv_pip[@]}" "$NAPARI_SPEC"
+
+install_llama() {
+    "${uv_pip[@]}" "$LLAMA_SPEC" --only-binary llama-cpp-python \
+        --extra-index-url "$LLAMA_INDEX/$1" --reinstall-package llama-cpp-python
+}
+
+echo "Installing llama-cpp-python..."
+if [[ -n "$cuda_tag" ]]; then
+    echo "[INFO] Using the $cuda_tag wheel"
+    if ! install_llama "$cuda_tag" || ! "$python_exe" -c "import llama_cpp" >/dev/null 2>&1; then
+        echo "[WARN] CUDA wheel $cuda_tag is not usable here; falling back to the CPU wheel."
+        install_llama cpu
+    fi
+else
+    install_llama cpu
+fi
+
+echo "Installing myopari from source..."
+"${uv_pip[@]}" -e "$project_dir"
+
+# ---------------------------------------------------------------------------
+# 7. The Rust package: a ready-made wheel, else build it
+# ---------------------------------------------------------------------------
+install_core_wheel() {
+    local folder
+    for folder in "$script_dir/wheels" "$project_dir/wheels"; do
+        compgen -G "$folder/myopari_core-*.whl" >/dev/null || continue
+        echo "Installing myopari-core from $folder ..."
+        # --no-index: only the files in this folder; uv picks the right platform
+        if "${uv_pip[@]}" --no-index --no-deps --find-links "$folder" \
+            --reinstall-package myopari-core myopari-core && rust_ready; then
+            return 0
+        fi
+        echo "[WARN] No usable wheel for this machine in $folder."
+    done
+    return 1
+}
+
+rust_is_recent() {
+    local minor
+    minor="$(cargo --version 2>/dev/null | sed -nE 's/^cargo 1\.([0-9]+)\..*/\1/p')"
+    [[ -n "$minor" ]] && ((minor >= MIN_RUST_MINOR))
+}
+
+build_core() {
+    install_c_compiler || return 1
+    export PATH="$HOME/.cargo/bin:$PATH"
+    if ! rust_is_recent; then
+        if command -v rustup >/dev/null 2>&1; then
+            rustup toolchain install stable --profile minimal || return 1
+        else
+            echo "Installing Rust (rustup)..."
+            curl --proto '=https' --tlsv1.2 -sSfL https://sh.rustup.rs \
+                | sh -s -- -y --profile minimal --no-modify-path || return 1
+        fi
+        export RUSTUP_TOOLCHAIN=stable
+    fi
+    echo "Building myopari-core (a few minutes)..."
+    "${uv_pip[@]}" --reinstall-package myopari-core --refresh-package myopari-core "$core_dir"
+}
+
+if install_core_wheel || { build_core && rust_ready; }; then
+    echo "[OK] Rust kernels installed (myopari[fast])."
+    touch "$marker"
+else
+    echo "[WARN] The Rust package could not be installed. myopari starts with the"
+    echo "       slower Python code (same results); the next start tries again."
+fi
+echo "Installation complete."
+launch "$@"
