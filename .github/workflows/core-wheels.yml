@@ -1,5 +1,9 @@
-# Wheels of the Rust package myopari-core. Nothing is published: download the
-# artifacts of the run and upload them with `twine upload`.
+# Wheels of the Rust package myopari-core.
+#
+# To publish them, set the version in rust/myopari-core/Cargo.toml and push the
+# tag core-v<version>: the wheels go into a GitHub release, where the launchers
+# download them. Bump the version with every change of the Rust code, else the
+# launchers keep installing the old wheel. Other runs only build.
 name: myopari-core wheels
 
 on:
@@ -54,3 +58,39 @@ jobs:
         with:
           name: wheels-sdist
           path: dist
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/core-v')
+    needs: [wheels, sdist]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: wheels-*
+          merge-multiple: true
+          path: dist
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(sed -nE 's/^version = "([^"]+)".*/\1/p' rust/myopari-core/Cargo.toml | head -n 1)"
+          if [[ "$GITHUB_REF_NAME" != "core-v$version" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version $version in Cargo.toml"
+            exit 1
+          fi
+          # the page the launchers give to `uv pip install --find-links`
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
+          {
+            echo '<!DOCTYPE html>'
+            for wheel in dist/*.whl; do
+              name="$(basename "$wheel")"
+              echo "<a href=\"$base/$name\">$name</a>"
+            done
+          } > index.html
+          # --latest=false: this is not a release of myopari itself
+          gh release create "$GITHUB_REF_NAME" dist/* index.html --verify-tag --latest=false \
+            --title "myopari-core $version" \
+            --notes "Rust pre/post-processing kernels of myopari. The myopari_fast launchers install these wheels."

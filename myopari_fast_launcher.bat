@@ -11,8 +11,9 @@ rem    3. creates a Python 3.13 environment (.venv-fast) with uv,
 rem    4. installs napari, llama-cpp-python (CPU or CUDA) and myopari,
 rem    5. installs the Rust package myopari-core: a ready-made wheel from a
 rem       "wheels" folder next to this file or in the source if there is one,
-rem       else it installs the Visual Studio C++ Build Tools (several GB, asks
-rem       for admin) and Rust, and builds it from the source,
+rem       else the wheel of the GitHub release core-v<version>; without one, it
+rem       installs the Visual Studio C++ Build Tools (several GB, asks for
+rem       admin) and Rust, and builds it from the source,
 rem    6. downloads the model weights and launches napari with myopari.
 rem  Later runs launch straight away. If the Rust package cannot be installed,
 rem  myopari still starts, with the slower Python code (same results).
@@ -28,7 +29,7 @@ rem          MYOPARI_PYTHON=3.13               Python version of the environment
 rem          MYOPARI_SETUP_ONLY=1              install, but do not start napari
 rem
 rem  A GPU needs the NVIDIA driver; this script does not install it.
-rem  myopari-core is never installed by name from PyPI, only from these files.
+rem  myopari-core is never installed by name from PyPI, only from these places.
 rem ===========================================================================
 setlocal
 set "MYOPARI_SCRIPT_DIR=%~dp0"
@@ -59,6 +60,9 @@ if ($env:MYOPARI_REPO -or $env:MYOPARI_REF) {
 } else {
     $Sources = @('minhnhattrinh312/myopari:main', 'minhnhattrinh312/myopari:myopari-rust')
 }
+# GitHub releases with the ready-made wheels of myopari-core (tag core-v<version>)
+$WheelRepo     = if ($env:MYOPARI_REPO) { $env:MYOPARI_REPO } else { 'minhnhattrinh312/myopari' }
+$CoreReleases  = "https://github.com/$WheelRepo/releases/download"
 # oldest Rust that builds myopari-core (rust-version in its Cargo.toml)
 $MinRustMinor  = 85
 $ScriptDir     = "$env:MYOPARI_SCRIPT_DIR".TrimEnd('\')
@@ -242,6 +246,26 @@ try {
         return $false
     }
 
+    # The published wheel of this version of the Rust code: no compiler needed.
+    function Install-CoreRelease {
+        # a git checkout may have local changes to the Rust code: build those
+        if (Test-Path (Join-Path $ProjectDir '.git')) { return $false }
+        $line = Select-String -Path (Join-Path $CoreDir 'Cargo.toml') -Pattern '^version = "([^"]+)"' |
+            Select-Object -First 1
+        if (-not $line) { return $false }
+        $version = $line.Matches[0].Groups[1].Value
+        Write-Host "Downloading myopari-core $version..."
+        try {
+            Invoke-Native uv pip install --python $PythonExe --no-index --no-deps `
+                --find-links "$CoreReleases/core-v$version/index.html" `
+                --reinstall-package myopari-core --refresh-package myopari-core "myopari-core==$version"
+            return (Test-RustReady)
+        } catch {
+            Write-Warning 'No ready-made wheel could be installed; building from the source instead.'
+            return $false
+        }
+    }
+
     function Install-CoreFromSource {
         try {
             Install-BuildTools
@@ -369,6 +393,7 @@ try {
     # -----------------------------------------------------------------------
     # [-1]: the function's result, not the output of the commands it ran
     $rust = @(Install-CoreWheel)[-1]
+    if (-not $rust) { $rust = @(Install-CoreRelease)[-1] }
     if (-not $rust) { $rust = @(Install-CoreFromSource)[-1] -and (Test-RustReady) }
     if ($rust) {
         Write-Host '[OK] Rust kernels installed (myopari[fast]).'

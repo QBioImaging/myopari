@@ -3,14 +3,15 @@
 # myopari launcher with the Rust kernels, i.e. myopari[fast] (Linux, x86-64)
 #
 # Works on a new machine. It:
-#   1. installs the missing system packages (curl, unzip, a C linker and the
-#      libraries Qt needs) with the system package manager (asks for sudo),
+#   1. installs the missing system packages (curl, unzip and the libraries Qt
+#      needs) with the system package manager (asks for sudo),
 #   2. gets the myopari source (the checkout it is in, else downloads it),
 #   3. creates a Python 3.13 environment (.venv-fast) with uv,
 #   4. installs napari, llama-cpp-python (CPU or CUDA) and myopari,
 #   5. installs the Rust package myopari-core: a ready-made wheel from a
-#      "wheels" folder next to this file or in the source if there is one,
-#      else it installs Rust and builds it from the source,
+#      "wheels" folder next to this file or in the source if there is one, else
+#      the wheel of the GitHub release core-v<version>; without one, it installs
+#      a C compiler and Rust and builds it from the source,
 #   6. downloads the model weights and launches napari with myopari.
 # Later runs launch straight away. If the Rust package cannot be installed,
 # myopari still starts, with the slower Python code (same results).
@@ -29,7 +30,7 @@
 #          MYOPARI_SETUP_ONLY=1              install, but do not start napari
 #
 # A GPU needs the NVIDIA driver; this script does not install it.
-# myopari-core is never installed by name from PyPI, only from these files.
+# myopari-core is never installed by name from PyPI, only from these places.
 # ============================================================================
 set -euo pipefail
 
@@ -43,6 +44,8 @@ if [[ -n "${MYOPARI_REPO:-}${MYOPARI_REF:-}" ]]; then
 else
     SOURCES=(minhnhattrinh312/myopari:main minhnhattrinh312/myopari:myopari-rust)
 fi
+# GitHub releases with the ready-made wheels of myopari-core (tag core-v<version>)
+CORE_RELEASES="https://github.com/${MYOPARI_REPO:-minhnhattrinh312/myopari}/releases/download"
 # oldest Rust that builds myopari-core (rust-version in its Cargo.toml)
 MIN_RUST_MINOR=85
 
@@ -96,27 +99,17 @@ QT_LIBRARIES=(
     libxcb-render-util.so.0:libxcb-render-util0
 )
 
-has_wheel() {
-    compgen -G "$script_dir/wheels/myopari_core-*.whl" >/dev/null \
-        || compgen -G "$project_dir/wheels/myopari_core-*.whl" >/dev/null
-}
-
 # Everything in one go, so the password is asked only once.
 install_system_packages() {
-    local missing=() command libraries entry compiler=""
+    local missing=() command libraries entry
     for command in curl unzip; do
         command -v "$command" >/dev/null 2>&1 || missing+=("$command")
     done
-    # a C linker, to build the Rust package
-    if ! command -v cc >/dev/null 2>&1 && ! has_wheel; then
-        compiler=yes
-    fi
     if command -v apt-get >/dev/null 2>&1; then
         libraries="$(PATH="$PATH:/sbin:/usr/sbin" ldconfig -p 2>/dev/null || true)"
         for entry in "${QT_LIBRARIES[@]}"; do
             [[ "$libraries" == *"${entry%%:*}"* ]] || missing+=("${entry#*:}")
         done
-        if [[ -n "$compiler" ]]; then missing+=(build-essential); fi
         if [[ ${#missing[@]} -gt 0 ]]; then
             echo "Installing system packages: ${missing[*]}"
             # a new system may be updating itself: wait for it to finish
@@ -124,7 +117,6 @@ install_system_packages() {
         fi
         return 0
     fi
-    if [[ -n "$compiler" ]]; then missing+=(gcc); fi
     if [[ ${#missing[@]} -gt 0 ]]; then
         echo "Installing system packages: ${missing[*]}"
         if command -v dnf >/dev/null 2>&1; then
@@ -353,6 +345,18 @@ install_core_wheel() {
     return 1
 }
 
+# The published wheel of this version of the Rust code: no compiler needed.
+install_core_release() {
+    local version
+    # a git checkout may have local changes to the Rust code: build those
+    [[ -e "$project_dir/.git" ]] && return 1
+    version="$(sed -nE 's/^version = "([^"]+)".*/\1/p' "$core_dir/Cargo.toml" | head -n 1)"
+    echo "Downloading myopari-core $version..."
+    "${uv_pip[@]}" --no-index --no-deps --find-links "$CORE_RELEASES/core-v$version/index.html" \
+        --reinstall-package myopari-core --refresh-package myopari-core "myopari-core==$version" \
+        && rust_ready
+}
+
 rust_is_recent() {
     local minor
     minor="$(cargo --version 2>/dev/null | sed -nE 's/^cargo 1\.([0-9]+)\..*/\1/p')"
@@ -376,7 +380,7 @@ build_core() {
     "${uv_pip[@]}" --reinstall-package myopari-core --refresh-package myopari-core "$core_dir"
 }
 
-if install_core_wheel || { build_core && rust_ready; }; then
+if install_core_wheel || install_core_release || { build_core && rust_ready; }; then
     echo "[OK] Rust kernels installed (myopari[fast])."
     touch "$marker"
 else
