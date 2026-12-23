@@ -38,11 +38,11 @@ NAPARI_SPEC="napari[pyside6,optional]"
 LLAMA_SPEC="llama-cpp-python==0.3.36"
 LLAMA_INDEX="https://abetlen.github.io/llama-cpp-python/whl"
 PYTHON_VERSION="${MYOPARI_PYTHON:-3.13}"
-# "repository:branch" to try, in order: the first one with the Rust code is used
+# "repository:branch" to download
 if [[ -n "${MYOPARI_REPO:-}${MYOPARI_REF:-}" ]]; then
     SOURCES=("${MYOPARI_REPO:-minhnhattrinh312/myopari}:${MYOPARI_REF:-main}")
 else
-    SOURCES=(minhnhattrinh312/myopari:main minhnhattrinh312/myopari:myopari-rust)
+    SOURCES=(minhnhattrinh312/myopari:main)
 fi
 # GitHub releases with the ready-made wheels of myopari-core (tag core-v<version>)
 CORE_RELEASES="https://github.com/${MYOPARI_REPO:-minhnhattrinh312/myopari}/releases/download"
