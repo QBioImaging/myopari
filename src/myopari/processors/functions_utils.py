@@ -148,6 +148,12 @@ def make_volume(ndarray, voxel_spacing):
     return volume
 
 
+@accelerated(np.uint8)
+def count_voxels(volume, label_ids):
+    """Number of voxels of `volume` that have one of the `label_ids`."""
+    return int(np.isin(volume, label_ids).sum())
+
+
 @accelerated(np.float32, np.float64)
 def _nonzero_bounds(image):
     """First and last index of the non-zero voxels along each axis."""

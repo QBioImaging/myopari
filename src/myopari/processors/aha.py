@@ -11,6 +11,8 @@ import numpy as np
 from scipy import ndimage as ndi
 from scipy import stats
 
+from ._accel import accelerated
+
 # name, segments in the ring, id offset (the apex cap is segment 17)
 GROUPS = (("basal", 6, 0), ("mid", 6, 6), ("apical", 4, 12))
 MIN_SLICES = 4  # apex cap + basal + mid + apical
@@ -54,6 +56,7 @@ def sector_index(ang, septum, sense, n_seg):
     return np.floor(shifted).astype(int) % n_seg
 
 
+@accelerated(np.uint8)
 def apex_first(seg_f):
     """Are the slices stored apex -> base?
 
@@ -79,6 +82,7 @@ def apex_first(seg_f):
     return score >= 0
 
 
+@accelerated(np.uint8)
 def aha17_labels(
     seg_f,
     n_cap=1,
@@ -168,6 +172,7 @@ def aha17_labels(
     return label, info
 
 
+@accelerated(np.uint8)
 def wall_geometry(seg_f, label, info, spacing, half_window=5):
     """Wall thickness and endocardial radius (mm) of each of the 17 segments.
 

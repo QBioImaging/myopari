@@ -12,6 +12,8 @@ import logging
 import numpy as np
 from scipy.signal import medfilt
 
+from ._accel import accelerated
+
 logger = logging.getLogger(__name__)
 
 
@@ -71,6 +73,18 @@ def interpolate_frames(seg_4d: np.ndarray, outlier_mask: np.ndarray) -> np.ndarr
     return out
 
 
+@accelerated(np.uint8, ndim=4)
+def _outlier_frames(seg_4d, foreground_labels, window, threshold, min_rel_deviation):
+    """Frames in which the volume of one of the structures is an outlier."""
+    combined = np.zeros(seg_4d.shape[0], dtype=bool)
+    for label in foreground_labels:
+        vols = structure_volumes(seg_4d, label)
+        residual = vols.astype(float) - smooth_volume_curve(vols, window)
+        min_abs = min_rel_deviation * float(vols.max() - vols.min())
+        combined |= flag_outliers(residual, threshold, min_abs)
+    return combined
+
+
 def temporal_smooth(
     seg_4d: np.ndarray,
     foreground_labels: list[int],
@@ -88,12 +102,7 @@ def temporal_smooth(
     if seg_4d.ndim != 4 or seg_4d.shape[0] < 3:
         print("Temporal smoothing: sequence too short, skipping.")
         return seg_4d
-    combined = np.zeros(seg_4d.shape[0], dtype=bool)
-    for label in foreground_labels:
-        vols = structure_volumes(seg_4d, label)
-        residual = vols.astype(float) - smooth_volume_curve(vols, window)
-        min_abs = min_rel_deviation * float(vols.max() - vols.min())
-        combined |= flag_outliers(residual, threshold, min_abs)
+    combined = _outlier_frames(seg_4d, foreground_labels, window, threshold, min_rel_deviation)
     if combined.any():
         logger.info("Temporal smoothing: replacing %d outlier frame(s).", int(combined.sum()))
     return interpolate_frames(seg_4d, combined)

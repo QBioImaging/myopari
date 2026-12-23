@@ -7,7 +7,7 @@ import re
 
 import numpy as np
 
-from .processors import make_volume
+from .processors.functions_utils import count_voxels
 
 MYOCARDIUM_DENSITY = 1.05  # g/mL
 DEFAULT_LABEL_GROUPS = {
@@ -85,8 +85,8 @@ def _pad(values, ndim):
 
 
 def _volume_ml(mask_source, label_ids, voxel_spacing):
-    mask = np.isin(mask_source, label_ids)
-    return float(make_volume(mask, voxel_spacing) / 1000.0)
+    voxels = count_voxels(mask_source, label_ids)
+    return float(np.prod(voxel_spacing) * voxels / 1000.0)
 
 
 def compute_4d_summary(seg, voxel_spacing, label_groups):

@@ -1,7 +1,8 @@
 myopari-core is distributed under the MIT License (LICENSE).
 
-src/n4.rs is derived from the N4 bias field correction of the Insight Toolkit
-(ITK) 5.4, ported from C++ to Rust and modified. Those parts are under the
+src/n4.rs and src/itk.rs are derived from the Insight Toolkit (ITK) 5.4 (N4
+bias field correction; shrink, resample, histogram and Otsu threshold filters),
+ported from C++ to Rust and modified. Those parts are under the
 Apache License, Version 2.0 (LICENSE-ITK). The NOTICE file of ITK follows.
 
 ---

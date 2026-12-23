@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import scipy.ndimage as ndi
 
-from myopari.processors import _accel, functions_utils, nata_utils
+from myopari.processors import _accel, aha, functions_utils, nata_utils, temporal_smoothing
 
 needs_rust = pytest.mark.skipif(_accel.core is None, reason="myopari_core is not installed")
 SEEDS = range(8)
@@ -218,3 +218,261 @@ def test_rust_can_be_switched_off():
     src = str(Path(__file__).resolve().parents[1] / "src")
     env = {**os.environ, "MYOPARI_NO_RUST": "1", "PYTHONPATH": src}
     subprocess.run([sys.executable, "-c", code], env=env, check=True)
+
+
+# ---------------------------------------------------------------------------
+# Temporal smoothing and the report volumes
+# ---------------------------------------------------------------------------
+def _sequence(rng, frames):
+    """A beating blob per class, with a few frames of a wrong size."""
+    yy, xx = np.mgrid[:32, :32]
+    distance = np.hypot(yy - 15.3, xx - 16.1)
+    seg = np.zeros((frames, 32, 32, 3), np.uint8)
+    for t in range(frames):
+        radius = 8 + 3 * np.cos(2 * np.pi * t / frames)
+        if rng.random() < 0.15:
+            radius += rng.choice([-5, 5])
+        for z in range(3):
+            seg[t, ..., z][distance < radius + z] = 2
+            seg[t, ..., z][distance < radius / 2 + rng.integers(0, 2)] = 1
+    return seg
+
+
+@needs_rust
+@pytest.mark.parametrize("frames", [1, 2, 3, 4, 5, 8, 17, 30, 140])
+def test_outlier_frames(frames):
+    function = temporal_smoothing._outlier_frames
+    rng = np.random.default_rng(frames)
+    for _ in range(5):
+        seg = _sequence(rng, frames)
+        for window in (2, 3, 4, 7, 1000):
+            for threshold, relative in [(2.0, 0.05), (1.0, 0.0), (0.5, 0.2), (0.0, 0.0)]:
+                args = ([1, 2, 3, 300, -1], window, threshold, relative)
+                expected = function.__wrapped__(seg, *args)
+                for a in (seg, np.asfortranarray(seg), seg[::-1].copy()[::-1]):
+                    got = function(a, *args)
+                    assert got.dtype == expected.dtype
+                    np.testing.assert_array_equal(got, expected)
+
+
+@needs_rust
+def test_count_voxels():
+    seg = _labels(np.random.default_rng(0))
+    for ids in ([1], [2, 3], [0], [], [4, 300, -2], [1, 1]):
+        for a in _layouts(seg):
+            assert functions_utils.count_voxels(a, ids) == functions_utils.count_voxels.__wrapped__(a, ids)
+
+
+# ---------------------------------------------------------------------------
+# The ITK steps around N4
+# ---------------------------------------------------------------------------
+SHAPES = [(40, 33, 9), (41, 32, 1), (1, 57, 46), (7, 1, 12), (1, 1, 1), (3, 2, 5), (64, 64, 4)]
+
+
+def _values(rng, shape):
+    """Skewed values, two groups, few levels, a constant and a negative range."""
+    yield _image(rng, shape)
+    yield np.where(rng.random(shape) < 0.3, 500, 20).astype(np.float32) + rng.random(shape, dtype=np.float32)
+    yield rng.integers(0, 4, shape).astype(np.float32)
+    yield np.full(shape, 7.25, np.float32)
+    yield (rng.standard_normal(shape) * 1e-3).astype(np.float32)
+    yield (rng.random(shape) ** 8 * 4000).astype(np.float32)
+
+
+@needs_rust
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("factor", [1, 2, 3, 4])
+def test_shrink(shape, factor):
+    pytest.importorskip("SimpleITK")
+    image = _image(np.random.default_rng(factor), shape)
+    for factors in [(factor, factor, 1), (1, factor, factor), (factor, factor, factor)]:
+        expected, spacing, origin = nata_utils._shrink.__wrapped__(image, factors)
+        for a in _layouts(image):
+            got = nata_utils._shrink(a, factors)
+            assert got[0].dtype == expected.dtype
+            np.testing.assert_array_equal(got[0], expected)
+            assert got[1] == spacing and got[2] == origin
+
+
+@needs_rust
+@pytest.mark.parametrize("shape", SHAPES)
+def test_otsu_mask(shape):
+    pytest.importorskip("SimpleITK")
+    rng = np.random.default_rng(shape[1])
+    for _ in range(4):
+        for image in _values(rng, shape):
+            for bins in (2, 7, 128, 200, 1000):
+                _same(nata_utils._otsu_mask, image, bins)
+
+
+@needs_rust
+@pytest.mark.parametrize("shape", SHAPES)
+@pytest.mark.parametrize("factor", [1, 2, 3])
+def test_remove_bias(shape, factor):
+    pytest.importorskip("SimpleITK")
+    rng = np.random.default_rng(factor)
+    image = _image(rng, shape)
+    for factors in [(factor, factor, 1), (1, factor, factor), (factor, factor, factor)]:
+        small = nata_utils._shrink.__wrapped__(image, factors)[0].shape
+        field = (rng.standard_normal(small) * 0.3).astype(np.float32)
+        _same(nata_utils._remove_bias, image, field, factors)
+
+
+def _n4_with_itk(volume, shrink_factor=2):
+    """`n4_bias_correction_3d` as it was, entirely in SimpleITK."""
+    sitk = pytest.importorskip("SimpleITK")
+    image = volume.astype(np.float32)
+    shrink = [1, shrink_factor, shrink_factor]
+    if image.shape[2] == 1:
+        image, shrink = image[:, :, 0], shrink[1:]
+    itk = sitk.GetImageFromArray(image)
+    itk_shrunk = sitk.Shrink(itk, shrink)
+    mask_shrunk = sitk.OtsuThreshold(itk_shrunk, 0, 1, 200)
+    corrector = sitk.N4BiasFieldCorrectionImageFilter()
+    corrector.SetMaximumNumberOfIterations([50, 50, 30, 20])
+    corrector.Execute(itk_shrunk, mask_shrunk)
+    log_bias = corrector.GetLogBiasFieldAsImage(itk_shrunk)
+    corrected = sitk.Divide(itk, sitk.Exp(sitk.Resample(log_bias, itk)))
+    return sitk.GetArrayFromImage(corrected).astype(np.float32).reshape(volume.shape)
+
+
+@pytest.mark.parametrize("shape", [(48, 44, 6), (37, 51, 3), (40, 33, 1), (64, 64, 2)])
+def test_n4_matches_itk(shape):
+    rng = np.random.default_rng(shape[0])
+    volume = _image(rng, shape) * np.linspace(0.6, 1.4, shape[1], dtype=np.float32)[None, :, None]
+    for shrink_factor in (1, 2, 3):
+        got = nata_utils.n4_bias_correction_3d(volume, shrink_factor)
+        np.testing.assert_array_equal(got, _n4_with_itk(volume, shrink_factor))
+
+
+# ---------------------------------------------------------------------------
+# AHA 17-segment geometry
+# ---------------------------------------------------------------------------
+def _heart(rng, size, slices, rv_angle=180.0, noise=0.0):
+    """SAX heart (H, W, S): 1 myocardium, 2 LV cavity, 3 RV, apex first."""
+    yy, xx = np.mgrid[:size, :size]
+    centre = (size - 1) / 2 + rng.integers(-2, 3, 2) / 2  # also on half pixels
+    seg = np.zeros((size, size, slices), np.uint8)
+    for z in range(slices):
+        outer = size * (0.14 + 0.16 * (z + 1) / slices)
+        r = np.hypot(yy - centre[0], xx - centre[1])
+        a = np.radians(rv_angle)
+        rv = np.hypot(yy - (centre[0] - np.sin(a) * outer), xx - (centre[1] + np.cos(a) * outer))
+        seg[..., z][(rv < outer * 0.8) & (r > outer)] = 3
+        seg[..., z][r <= outer] = 1
+        seg[..., z][r <= outer * 0.6] = 2
+    if noise:
+        flip = rng.random(seg.shape) < noise
+        seg[flip] = rng.integers(0, 4, flip.sum())
+    return seg
+
+
+def _hearts():
+    rng = np.random.default_rng(7)
+    for size, slices, angle in [(48, 8, 180), (49, 4, 180), (64, 11, 150), (64, 6, 0), (40, 5, 90)]:
+        yield _heart(rng, size, slices, angle)
+        yield _heart(rng, size, slices, angle, noise=0.04)
+    seg = _heart(rng, 48, 9)
+    seg[seg == 3] = 0  # no RV: the septum is assumed
+    yield seg
+    seg = _heart(rng, 48, 9)
+    seg[..., 4] = 0  # a gap in the stack
+    seg[..., -1] = 0
+    seg[..., 2][seg[..., 2] == 3] = 0  # a slice that borrows the septum
+    yield seg
+    seg = _heart(rng, 48, 7)
+    yield seg[..., ::-1].copy()  # stored base first
+    yield _labels(rng, (40, 36, 6), classes=4)
+
+
+def _same_info(got, expected):
+    assert list(got) == list(expected)
+    for s, entry in expected.items():
+        assert list(got[s]) == list(entry), s
+        for key, value in entry.items():
+            if key in ("centre", "septum") and value is not None:
+                np.testing.assert_array_equal(got[s][key], value)
+            else:
+                assert got[s][key] == value, (s, key)
+
+
+@needs_rust
+def test_apex_first():
+    rng = np.random.default_rng(1)
+    for seg in _hearts():
+        for a in (seg, seg[..., ::-1], np.asfortranarray(seg)):
+            assert aha.apex_first(a) == aha.apex_first.__wrapped__(a)
+    for _ in range(300):  # small areas: many equal values in the ranks
+        slices = int(rng.integers(1, 9))
+        seg = rng.choice(np.uint8([0, 1, 2, 3]), (3, 3, slices), p=[0.2, 0.4, 0.2, 0.2])
+        assert aha.apex_first(seg) == aha.apex_first.__wrapped__(seg)
+
+
+@needs_rust
+@pytest.mark.parametrize(
+    "options",
+    [{}, {"sense": -1}, {"n_cap": 0}, {"n_cap": 2, "min_myo_frac": 0.8}, {"contact_px": 1.5, "min_contact": 1}],
+)
+def test_aha17_labels_and_wall_geometry(options):
+    for seg in _hearts():
+        label, info = aha.aha17_labels.__wrapped__(seg, **options)
+        for a in (seg, np.asfortranarray(seg)):
+            got_label, got_info = aha.aha17_labels(a, **options)
+            assert got_label.dtype == label.dtype
+            np.testing.assert_array_equal(got_label, label)
+            _same_info(got_info, info)
+
+        for spacing, half_window in [(1.0, 5), (1.6406199932098389, 5), (0.7, 2.5), (1.0, 0)]:
+            expected = aha.wall_geometry.__wrapped__(seg, label, info, spacing, half_window)
+            got = aha.wall_geometry(seg, label, info, spacing, half_window)
+            np.testing.assert_array_equal(got[0], expected[0])
+            np.testing.assert_array_equal(got[1], expected[1])
+
+        # a second frame, labelled like the first
+        other = np.roll(seg, 2, axis=0)
+        other[..., next(iter(info))][other[..., next(iter(info))] == 3] = 0
+        expected = aha.aha17_labels.__wrapped__(other, reference=info, **options)
+        got = aha.aha17_labels(other, reference=info, **options)
+        np.testing.assert_array_equal(got[0], expected[0])
+        _same_info(got[1], expected[1])
+
+
+@needs_rust
+def test_compute_aha17(monkeypatch):
+    results = []
+    for use_rust in (True, False):
+        if not use_rust:
+            for name in ("apex_first", "aha17_labels", "wall_geometry"):
+                monkeypatch.setattr(aha, name, getattr(aha, name).__wrapped__)
+        results.append([])
+        for seg in _hearts():
+            zyx = seg.transpose(2, 0, 1)
+            ed = aha.compute_aha17(zyx, 1.37, [1], [2], [3], slice_mm=8.0)
+            es = ed and aha.compute_aha17(np.roll(zyx, 1, axis=1), 1.37, [1], [2], [3], reference=ed)
+            results[-1].append((ed, es))
+    compared = 0
+    for got_pair, expected_pair in zip(*results):
+        for got, expected in zip(got_pair, expected_pair):
+            assert (got is None) == (expected is None)
+            if expected is None:
+                continue
+            compared += 1
+            assert got["flip"] == expected["flip"] and got["length_mm"] == expected["length_mm"]
+            for key in ("seg", "label", "thickness", "endo"):
+                np.testing.assert_array_equal(got[key], expected[key])
+            _same_info(got["info"], expected["info"])
+    assert compared > 10
+
+
+@needs_rust
+def test_every_accelerated_function_has_a_kernel():
+    """A misspelt kernel would silently leave the Python code running."""
+    modules = (aha, functions_utils, nata_utils, temporal_smoothing)
+    names = {
+        name.lstrip("_")
+        for module in modules
+        for name, value in vars(module).items()
+        if hasattr(value, "__wrapped__") and value.__module__.startswith("myopari.")
+    }
+    assert {"shrink", "otsu_mask", "remove_bias", "outlier_frames", "count_voxels", "wall_geometry"} <= names
+    assert not {name for name in names if not hasattr(_accel.core, name)}

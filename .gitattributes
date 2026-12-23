@@ -1,0 +1,3 @@
+# Left out of the ZIP files that GitHub makes (and so of the launcher downloads);
+# `git clone` still gets it.
+data/ export-ignore

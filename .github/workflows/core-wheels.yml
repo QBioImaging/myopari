@@ -93,4 +93,4 @@ jobs:
           # --latest=false: this is not a release of myopari itself
           gh release create "$GITHUB_REF_NAME" dist/* index.html --verify-tag --latest=false \
             --title "myopari-core $version" \
-            --notes "Rust pre/post-processing kernels of myopari. The myopari_fast launchers install these wheels."
+            --notes "Rust pre/post-processing kernels of myopari. The myopari launchers install these wheels."

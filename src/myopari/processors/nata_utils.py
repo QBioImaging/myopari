@@ -56,35 +56,69 @@ def _n4_log_bias_field(image, mask, spacing, origin, max_iterations, work_units)
     return sitk.GetArrayFromImage(corrector.GetLogBiasFieldAsImage(itk_image))
 
 
+@accelerated(np.float32)
+def _shrink(image, factors):
+    """Shrunk copy of `image`, with its spacing and origin in ITK (x, y, z) order.
+
+    `factors` are in the axis order of the array, as for the two functions below.
+    """
+    import SimpleITK as sitk
+
+    small = sitk.Shrink(sitk.GetImageFromArray(image), [int(f) for f in factors[::-1]])
+    return sitk.GetArrayFromImage(small), small.GetSpacing(), small.GetOrigin()
+
+
+@accelerated(np.float32)
+def _otsu_mask(image, bins):
+    """1 above the Otsu threshold of the image, else 0."""
+    import SimpleITK as sitk
+
+    return sitk.GetArrayFromImage(sitk.OtsuThreshold(sitk.GetImageFromArray(image), 0, 1, bins))
+
+
+@accelerated(np.float32)
+def _remove_bias(image, log_field, factors):
+    """Divide `image` by the bias field, given as its log on the shrunk grid."""
+    import SimpleITK as sitk
+
+    itk = sitk.GetImageFromArray(image)
+    log_bias = sitk.GetImageFromArray(log_field)
+    log_bias.CopyInformation(sitk.Shrink(itk, [int(f) for f in factors[::-1]]))
+    corrected = sitk.Divide(itk, sitk.Exp(sitk.Resample(log_bias, itk)))
+    return sitk.GetArrayFromImage(corrected).astype(np.float32)
+
+
 def n4_bias_correction_3d(volume, shrink_factor=2):
     """N4 bias-field correction; the field is estimated on a shrunk copy.
 
     A single slice (a 2D image) is corrected in 2D: the spline cannot be fitted
     along an axis with only one voxel.
     """
-    import SimpleITK as sitk
+    import SimpleITK as sitk  # for its number of threads
 
     image = volume.astype(np.float32)
-    shrink = [1, shrink_factor, shrink_factor]  # ITK order: our z axis first
-    if image.shape[2] == 1:
-        image, shrink = image[:, :, 0], shrink[1:]
-    itk = sitk.GetImageFromArray(image)
-    itk_shrunk = sitk.Shrink(itk, shrink)
-    mask_shrunk = sitk.OtsuThreshold(itk_shrunk, 0, 1, 200)
+    factors = (shrink_factor, shrink_factor, 1)
+    single = image.shape[2] == 1
+    if single:  # (1, H, W): one plane for ITK
+        image, factors = image[np.newaxis, :, :, 0], (1, shrink_factor, shrink_factor)
+    shrunk, spacing, origin = _shrink(image, factors)
+    # the Rust threshold is for finite values only
+    otsu = _otsu_mask if np.isfinite(shrunk).all() else _otsu_mask.__wrapped__
+    mask = otsu(shrunk, 200)
 
+    if single:
+        shrunk, mask, spacing, origin = shrunk[0], mask[0], spacing[:2], origin[:2]
     field = _n4_log_bias_field(
-        sitk.GetArrayFromImage(itk_shrunk),
-        sitk.GetArrayFromImage(mask_shrunk),
-        itk_shrunk.GetSpacing(),
-        itk_shrunk.GetOrigin(),
+        shrunk,
+        mask,
+        spacing,
+        origin,
         [50, 50, 30, 20],
         sitk.ProcessObject.GetGlobalDefaultNumberOfThreads(),
     )
-    log_bias = sitk.GetImageFromArray(field)
-    log_bias.CopyInformation(itk_shrunk)
-    log_bias_full = sitk.Resample(log_bias, itk)
-    corrected = sitk.Divide(itk, sitk.Exp(log_bias_full))
-    return sitk.GetArrayFromImage(corrected).astype(np.float32).reshape(volume.shape)
+    if single:
+        field = field[np.newaxis]
+    return _remove_bias(image, field, factors).reshape(volume.shape)
 
 
 @accelerated(np.float32)

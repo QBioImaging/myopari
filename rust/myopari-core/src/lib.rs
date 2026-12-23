@@ -1,18 +1,23 @@
-//! Rust kernels of myopari. They reproduce the NumPy / SciPy / scikit-image
-//! code in `myopari/processors`, which stays the reference and the fallback.
+//! Rust kernels of myopari. They reproduce the NumPy / SciPy / scikit-image /
+//! SimpleITK code of `myopari`, which stays the reference and the fallback.
 //!
 //! Every function accepts arrays with any strides and releases the GIL.
 
+pub mod aha;
 pub mod diffusion;
 pub mod intensity;
+pub mod itk;
 pub mod label;
 pub mod n4;
+mod numeric;
 pub mod postprocess;
 pub mod resize;
+pub mod temporal;
 
-use numpy::{IntoPyArray, PyArray3, PyReadonlyArray3, PyReadonlyArray4};
+use numpy::{IntoPyArray, PyArray1, PyArray3, PyReadonlyArray3, PyReadonlyArray4};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::types::PyDict;
 
 use label::Volume;
 
@@ -47,6 +52,28 @@ fn check(ok: bool, message: &'static str) -> PyResult<()> {
 enum Image<'py> {
     F32(PyReadonlyArray3<'py, f32>),
     F64(PyReadonlyArray3<'py, f64>),
+}
+
+type Image3<'py> = PyReadonlyArray3<'py, f32>;
+/// (x, y, z) as ITK orders spacing and origin.
+type Geometry = (f64, f64, f64);
+/// One value for each of the 17 AHA segments.
+type Segments<'py> = Bound<'py, PyArray1<f64>>;
+
+/// The `info` dict of `aha17_labels`, as {slice: (group, septum)} sorted.
+fn references(info: &Bound<'_, PyDict>) -> PyResult<Vec<aha::Reference>> {
+    let mut out = info
+        .iter()
+        .map(|(slice, entry)| {
+            Ok(aha::Reference {
+                slice: slice.extract()?,
+                group: entry.get_item("group")?.extract()?,
+                septum: entry.get_item("septum")?.extract()?,
+            })
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    out.sort_by_key(|r| r.slice);
+    Ok(out)
 }
 
 #[pymodule]
@@ -271,5 +298,175 @@ mod myopari_core {
         min_voxels: i64,
     ) -> Bound<'py, PyArray3<u8>> {
         clean(py, seg, |v| postprocess::remove_small_mvo(v, min_voxels))
+    }
+
+    /// Frames of a (T, X, Y, Z) segmentation with an outlier volume.
+    #[pyfunction]
+    fn outlier_frames<'py>(
+        py: Python<'py>,
+        seg_4d: PyReadonlyArray4<'py, u8>,
+        foreground_labels: Vec<i64>,
+        window: usize,
+        threshold: f64,
+        min_rel_deviation: f64,
+    ) -> PyResult<Bound<'py, PyArray1<bool>>> {
+        check(window >= 2, "window must be at least 2")?;
+        let view = seg_4d.as_array();
+        Ok(py
+            .detach(|| {
+                temporal::outlier_frames(
+                    view,
+                    &foreground_labels,
+                    window,
+                    threshold,
+                    min_rel_deviation,
+                )
+            })
+            .into_pyarray(py))
+    }
+
+    #[pyfunction]
+    fn count_voxels(py: Python<'_>, volume: Labels<'_>, label_ids: Vec<i64>) -> usize {
+        let view = volume.as_array();
+        py.detach(|| {
+            let mut wanted = [false; 256];
+            for &l in &label_ids {
+                if let Ok(l) = u8::try_from(l) {
+                    wanted[l as usize] = true;
+                }
+            }
+            view.iter().filter(|&&v| wanted[v as usize]).count()
+        })
+    }
+
+    /// Shrunk copy of `image`, with its spacing and origin.
+    #[pyfunction]
+    fn shrink<'py>(
+        py: Python<'py>,
+        image: Image3<'py>,
+        factors: [usize; 3],
+    ) -> PyResult<(Bound<'py, PyArray3<f32>>, Geometry, Geometry)> {
+        let view = image.as_array();
+        check(!view.is_empty(), "empty image")?;
+        check(factors.iter().all(|&f| f > 0), "factors must be positive")?;
+        let (small, origin) = py.detach(|| itk::shrink(view, factors));
+        let [a, b, c] = factors.map(|f| f as f64);
+        Ok((
+            small.into_pyarray(py),
+            (c, b, a),
+            (origin[2], origin[1], origin[0]),
+        ))
+    }
+
+    /// 1 above the Otsu threshold of the image, else 0.
+    #[pyfunction]
+    fn otsu_mask<'py>(
+        py: Python<'py>,
+        image: Image3<'py>,
+        bins: usize,
+    ) -> PyResult<Bound<'py, PyArray3<u8>>> {
+        let view = image.as_array();
+        check(!view.is_empty() && bins >= 2, "empty image or too few bins")?;
+        check(view.iter().all(|v| v.is_finite()), "values must be finite")?;
+        Ok(py
+            .detach(|| {
+                let values: Vec<f32> = view.iter().copied().collect();
+                let threshold = itk::otsu_threshold(&values, bins);
+                view.mapv(|v| u8::from(v > threshold))
+            })
+            .into_pyarray(py))
+    }
+
+    #[pyfunction]
+    fn remove_bias<'py>(
+        py: Python<'py>,
+        image: Image3<'py>,
+        log_field: Image3<'py>,
+        factors: [usize; 3],
+    ) -> PyResult<Bound<'py, PyArray3<f32>>> {
+        let (view, field) = (image.as_array(), log_field.as_array());
+        check(!view.is_empty(), "empty image")?;
+        check(factors.iter().all(|&f| f > 0), "factors must be positive")?;
+        py.detach(|| itk::remove_bias(view, field, factors))
+            .map(|out| out.into_pyarray(py))
+            .ok_or_else(|| PyValueError::new_err("the field does not fit the image"))
+    }
+
+    #[pyfunction]
+    fn apex_first(py: Python<'_>, seg_f: Labels<'_>) -> bool {
+        let view = seg_f.as_array();
+        py.detach(|| aha::apex_first(view))
+    }
+
+    #[pyfunction]
+    #[allow(clippy::too_many_arguments)]
+    fn aha17_labels<'py>(
+        py: Python<'py>,
+        seg_f: Labels<'py>,
+        n_cap: usize,
+        min_myo_frac: f64,
+        sense: f64,
+        contact_px: f64,
+        min_contact: i64,
+        reference: Option<Bound<'py, PyDict>>,
+    ) -> PyResult<(Bound<'py, PyArray3<i64>>, Bound<'py, PyDict>)> {
+        let view = seg_f.as_array();
+        let reference = reference.as_ref().map(references).transpose()?;
+        let slices = view.dim().2;
+        check(
+            reference.iter().flatten().all(|r| r.slice < slices),
+            "the reference does not fit the segmentation",
+        )?;
+        let options = aha::Options {
+            n_cap,
+            min_myo_frac,
+            sense,
+            contact_px,
+            min_contact,
+        };
+        let (label, slices) = py.detach(|| aha::labels(view, &options, reference.as_deref()));
+        let info = PyDict::new(py);
+        for s in slices {
+            let entry = PyDict::new(py);
+            entry.set_item("septum", s.septum)?;
+            entry.set_item("centre", s.centre)?;
+            entry.set_item("source", s.source)?;
+            if let Some(group) = s.group {
+                entry.set_item("group", group)?;
+            }
+            info.set_item(s.slice, entry)?;
+        }
+        Ok((label.into_pyarray(py), info))
+    }
+
+    #[pyfunction]
+    fn wall_geometry<'py>(
+        py: Python<'py>,
+        seg_f: Labels<'py>,
+        label: PyReadonlyArray3<'py, i64>,
+        info: Bound<'py, PyDict>,
+        spacing: f64,
+        half_window: f64,
+    ) -> PyResult<(Segments<'py>, Segments<'py>)> {
+        let (seg, label) = (seg_f.as_array(), label.as_array());
+        check(
+            seg.dim() == label.dim(),
+            "segmentation and labels differ in shape",
+        )?;
+        let centres = info
+            .iter()
+            .map(|(slice, entry)| Ok((slice.extract()?, entry.get_item("centre")?.extract()?)))
+            .collect::<PyResult<Vec<(usize, (f64, f64))>>>()?;
+        check(
+            centres.iter().all(|c| c.0 < seg.dim().2),
+            "info does not fit the segmentation",
+        )?;
+        let (thickness, endo) = py
+            .detach(|| aha::wall_geometry(seg, label, &centres, spacing, half_window))
+            .ok_or_else(|| PyValueError::new_err("labels must be in 0..=17"))?;
+        Ok((
+            thickness.to_vec().into_pyarray(py),
+            endo.to_vec().into_pyarray(py),
+        ))
     }
 }
