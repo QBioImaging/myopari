@@ -35,7 +35,8 @@ if [[ -n "${TEGRA_RELEASE:-}" ]]; then
     mkdir -p /tmp/l4t-core/DEBIAN
     printf 'Package: nvidia-l4t-core\nVersion: 36.4.3\nArchitecture: arm64\nMaintainer: ci\nDescription: stand-in\n' \
         > /tmp/l4t-core/DEBIAN/control
-    dpkg-deb -q -b /tmp/l4t-core /tmp/l4t-core.deb >/dev/null && dpkg -i /tmp/l4t-core.deb >/dev/null
+    dpkg-deb -b /tmp/l4t-core /tmp/l4t-core.deb >/dev/null && dpkg -i /tmp/l4t-core.deb >/dev/null ||
+        echo "could not make the stand-in" | annotate error "nvidia-l4t-core"
 fi
 
 # a copy without .git, so the launcher installs like on a user's computer
