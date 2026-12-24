@@ -18,6 +18,10 @@ rem    6. downloads the model weights and launches napari with myopari.
 rem  Later runs launch straight away. If the Rust package cannot be installed,
 rem  myopari still starts, with the slower Python code (same results).
 rem
+rem  No uv cache is left behind: uv works in <myopari folder>\.uv-cache, which is
+rem  deleted after the installation. A uv cache that was already on the machine is
+rem  not touched. Rust and cargo keep their files, so a later build is faster.
+rem
 rem  Outside a checkout, the source goes into %USERPROFILE%\myopari. To
 rem  start again from nothing, delete that folder.
 rem
@@ -95,6 +99,14 @@ function Test-Native {
         return ($LASTEXITCODE -eq 0)
     } catch { return $false }
     finally { $ErrorActionPreference = $old }
+}
+
+# Delete the install cache; $CacheDir is set only while installing.
+function Remove-InstallCache {
+    if (-not $CacheDir -or -not (Test-Path $CacheDir)) { return }
+    # rd copes with the long paths that Remove-Item of Windows PowerShell cannot
+    cmd /c "rd /s /q `"$CacheDir`""
+    if (Test-Path $CacheDir) { Write-Warning "Could not delete $CacheDir; it is safe to delete by hand." }
 }
 
 # Download a Microsoft or rustup installer and run it.
@@ -179,6 +191,7 @@ else:
         os.remove(zip_path)
 '@
 
+$CacheDir = $null
 try {
     # -----------------------------------------------------------------------
     # 1. Locate or download the myopari source
@@ -332,6 +345,11 @@ try {
 
     if ($Reinstall -and (Test-Path $VenvDir)) { Remove-Item $VenvDir -Recurse -Force }
     Remove-Item $Marker -ErrorAction SilentlyContinue
+    # A cache of our own, deleted afterwards. Same disk as the environment, so the
+    # files are hard-linked, not copied, and stay when the cache is removed.
+    $CacheDir = Join-Path $ProjectDir '.uv-cache'
+    $env:UV_CACHE_DIR = $CacheDir
+    $env:UV_LINK_MODE = 'hardlink'   # a symlink would break with the cache deleted
     Invoke-Native uv venv --python $PythonVersion --allow-existing $VenvDir
 
     # -----------------------------------------------------------------------
@@ -401,10 +419,13 @@ try {
     } else {
         Write-Warning 'The Rust package could not be installed. myopari starts with the slower Python code (same results); the next start tries again.'
     }
+    Remove-InstallCache
     Write-Host 'Installation complete.'
     Start-Myopari
 } catch {
     Write-Host ''
     Write-Host "[ERROR] $($_.Exception.Message)" -ForegroundColor Red
     exit 1
+} finally {
+    Remove-InstallCache   # a failed or interrupted installation
 }

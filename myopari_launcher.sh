@@ -19,6 +19,10 @@
 # Without a terminal, in the Files app: right-click this file, make it executable
 # in Properties (once), then right-click -> "Run as a Program" (see the README).
 #
+# No uv cache is left behind: uv works in <myopari folder>/.uv-cache, which is
+# deleted after the installation. A uv cache that was already on the machine is
+# not touched. Rust and cargo keep their files, so a later build is faster.
+#
 # Outside a checkout, the source goes into ~/myopari. To start again from
 # nothing, delete that folder.
 #
@@ -56,9 +60,14 @@ if [[ "${1:-}" == "--reinstall" ]]; then
 fi
 
 download_dir=""
+cache_dir=""   # set only while installing
+remove_cache() {
+    if [[ -n "$cache_dir" ]]; then rm -rf -- "$cache_dir"; fi
+}
 on_exit() {
     local status=$?
     if [[ -n "$download_dir" ]]; then rm -rf -- "$download_dir"; fi
+    remove_cache
     # a window opened by double-click would close before the message is read
     if [[ $status -ne 0 && -t 0 ]]; then
         echo
@@ -270,6 +279,11 @@ if [[ $reinstall -eq 1 ]]; then
     rm -rf -- "$venv_dir"
 fi
 rm -f "$marker"
+# A cache of our own, deleted afterwards. Same disk as the environment, so the
+# files are hard-linked, not copied, and stay when the cache is removed.
+cache_dir="$project_dir/.uv-cache"
+export UV_CACHE_DIR="$cache_dir"
+export UV_LINK_MODE=hardlink   # a symlink would break with the cache deleted
 uv venv --python "$PYTHON_VERSION" --allow-existing "$venv_dir"
 uv_pip=(uv pip install --python "$python_exe")
 
@@ -387,5 +401,6 @@ else
     echo "[WARN] The Rust package could not be installed. myopari starts with the"
     echo "       slower Python code (same results); the next start tries again."
 fi
+remove_cache
 echo "Installation complete."
 launch "$@"
