@@ -32,7 +32,7 @@ myopari is a [napari](https://napari.org/) plugin for cardiac MRI segmentation a
 - 🧠 Built-in NATA-Net ONNX models for CINE and LGE, running locally on a Raspberry Pi 5 or a Jetson Orin Nano (CPU), or a desktop (GPU or CPU)
 - 🧊 2D images, 3D volumes and 4D cine series
 - 📊 Volumes, ejection fraction, myocardial mass and AHA analysis in a PDF report, optionally rewritten by a local LLM
-- 🦀 Pre/post-processing in Rust: about 12 s instead of 32 s for a 30-phase CINE series on an NVIDIA RTX 4070 SUPER
+- 🦀 Pre/post-processing in Rust: about 13 s instead of 30 s for a 30-phase CINE series on an NVIDIA RTX 4070 SUPER
 - 📥 Model weights are downloaded automatically on first use
 
 ### 🎯 Model outputs
@@ -77,6 +77,7 @@ Download **one file** and run it. No terminal commands or programming; you need 
 2. Run it:
    - **Windows:** double-click. If you see *Windows protected your PC*, press **More info → Run anyway**, then **Yes** when asked for permission.
    - **Linux:** in *Files*, right-click the file → **Properties** → switch on **Executable as Program** (Ubuntu 22.04: **Permissions** → **Allow executing file as program**). Then right-click → **Run as a Program**.
+   - **Raspberry Pi OS:** right-click the file → **Properties** → **Permissions** → allow executing it. Then double-click → **Execute in Terminal**.
 3. The first run downloads several GB. napari opens with myopari; keep the text window open while you use it. ✅
 
 Next time, run the same file. To update or reinstall, delete the `myopari` folder in your user folder first.
@@ -93,7 +94,7 @@ ARM computers get the CPU build of ONNX Runtime. To use a Jetson's GPU, replace 
 
 ## ⌨️ Installation Guide (Command Line)
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then (Windows PowerShell: each command on one line, without `\`):
 
 ```bash
 uv venv --python 3.13 myopari-env
@@ -103,22 +104,20 @@ uv pip install "napari[pyside6,optional]"
 # llama-cpp-python: cpu, or your CUDA tag such as cu121, cu124 or cu130
 uv pip install "llama-cpp-python==0.3.36" --only-binary llama-cpp-python \
     --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
-uv pip install myopari
+
+# myopari from GitHub, and its Rust kernels
+uv pip install "myopari @ https://github.com/minhnhattrinh312/myopari/archive/refs/heads/main.zip"
+uv pip install --no-index --no-deps "myopari-core==0.2.0" \
+    --find-links https://github.com/minhnhattrinh312/myopari/releases/download/core-v0.2.0/index.html
 
 napari
 ```
 
+The PyPI release (`myopari` 1.0.7) is older: it has no Rust kernels and installs the CUDA build of ONNX Runtime on every computer.
+
 ### 🦀 Rust kernels
 
-The launcher installs `myopari-core`, which gives the same results faster; `MYOPARI_NO_RUST=1` switches it off. The PyPI release (1.0.7) does not use it yet, so install myopari from GitHub, then the ready-made wheel, in the same environment (Windows PowerShell: each command on one line, without `\`):
-
-```bash
-uv pip install "myopari @ https://github.com/minhnhattrinh312/myopari/archive/refs/heads/main.zip"
-uv pip install --no-index --no-deps "myopari-core==0.2.0" \
-    --find-links https://github.com/minhnhattrinh312/myopari/releases/download/core-v0.2.0/index.html
-```
-
-To build it from a clone instead, see [rust/myopari-core](rust/myopari-core).
+`myopari-core`, installed by the launcher and by the commands above, runs the pre/post-processing faster and gives the results of the Python code (on ARM boards the bias correction differs very slightly). `MYOPARI_NO_RUST=1` switches it off. To build it from a clone, see [rust/myopari-core](rust/myopari-core).
 
 ## 🛠️ Troubleshooting
 
@@ -140,6 +139,8 @@ python plugin_test.py         # opens napari with the widget
 ```
 
 Sample de-identified images are in `data/`: `git clone` downloads them, the ZIP download and the launcher do not. Use only de-identified data, and commit generated reports only as intentional examples.
+
+GitHub Actions runs the tests on x86-64, and installs myopari with the launcher and segments a series on the Raspberry Pi 5 and Jetson Orin Nano operating systems (ARM64 containers, not the boards themselves).
 
 **Release new Rust wheels:** raise `version` in `rust/myopari-core/Cargo.toml` (and in the command above), commit, push, then push the tag `core-v<version>`. GitHub Actions publishes the wheels that the launchers download.
 

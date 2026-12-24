@@ -3,9 +3,9 @@
 Rust kernels for [myopari](https://github.com/QBioImaging/myopari): anisotropic
 diffusion, N4 bias correction, percentile scaling, crop/resize, mask clean-up,
 temporal smoothing, the AHA 17-segment geometry and the report's voxel counts.
-They give the same results as the NumPy / SciPy / scikit-image / SimpleITK code
-of myopari, which is used when this package is not installed or when
-`MYOPARI_NO_RUST=1` is set.
+They give the results of the NumPy / SciPy / scikit-image / SimpleITK code of
+myopari (on ARM64 the N4 bias correction differs very slightly), which is used
+when this package is not installed or when `MYOPARI_NO_RUST=1` is set.
 
 `src/n4.rs` and `src/itk.rs` are derived from ITK (Copyright NumFOCUS, Apache
 License 2.0).
