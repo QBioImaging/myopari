@@ -25,6 +25,11 @@ apt-get install -y -qq libegl1 libgl1 libgl1-mesa-dri libxkbcommon0 libxkbcommon
     libxcb-shape0 libxcb-xinerama0 libxcb-randr0 libxcb-render-util0 libxcb-image0 \
     xvfb xauth fonts-dejavu-core >/dev/null || echo "some desktop libraries are missing"
 
+# A container has no Jetson release file. With one, the launcher takes its Jetson
+# path: it installs the GPU build of ONNX Runtime, which finds no GPU here, and
+# goes back to the CPU build.
+if [[ -n "${TEGRA_RELEASE:-}" ]]; then echo "$TEGRA_RELEASE" > /etc/nv_tegra_release; fi
+
 # a copy without .git, so the launcher installs like on a user's computer
 cp -r /src /root/co
 rm -rf /root/co/.git
@@ -53,6 +58,15 @@ uv=/root/.local/bin/uv
 if [[ ! -f .venv/.myopari_installed ]]; then
     echo "the Rust package is not installed" | annotate error "no Rust"
     failed=1
+fi
+
+if [[ -n "${TEGRA_RELEASE:-}" ]]; then
+    if ! "$python" --version | grep -q ' 3\.10\.' ||
+        ! grep -q 'Installing onnxruntime-gpu' /root/launcher.log ||
+        ! grep -q 'The Jetson GPU cannot be used' /root/launcher.log; then
+        grep -iE 'jetson|onnxruntime|python 3' /root/launcher.log | annotate error "Jetson path not taken"
+        failed=1
+    fi
 fi
 
 if "$uv" pip list --python "$python" 2>/dev/null | grep -qiE '^(nvidia-|onnxruntime-gpu)'; then

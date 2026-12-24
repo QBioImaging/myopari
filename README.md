@@ -29,7 +29,7 @@
 
 myopari is a [napari](https://napari.org/) plugin for cardiac MRI segmentation and quantitative reporting, built to run on edge devices.
 
-- 🧠 Built-in NATA-Net ONNX models for CINE and LGE, running locally on a Raspberry Pi 5 or a Jetson Orin Nano (CPU), or a desktop (GPU or CPU)
+- 🧠 Built-in NATA-Net ONNX models for CINE and LGE, running locally on a Raspberry Pi 5 (CPU), a Jetson Orin Nano (GPU or CPU), or a desktop (GPU or CPU)
 - 🧊 2D images, 3D volumes and 4D cine series
 - 📊 Volumes, ejection fraction, myocardial mass and AHA analysis in a PDF report, optionally rewritten by a local LLM
 - 🦀 Pre/post-processing in Rust: about 13 s instead of 30 s for a 30-phase CINE series on an NVIDIA RTX 4070 SUPER
@@ -84,13 +84,23 @@ Next time, run the same file. To update or reinstall, delete the `myopari` folde
 
 ### 🔌 ARM boards
 
-| Board | System | Supported |
+| Board | System | Runs on |
 | --- | --- | --- |
-| Raspberry Pi 5 | Raspberry Pi OS (64-bit) Bookworm or Trixie | ✅ |
-| Jetson Orin Nano | JetPack 5 or 6 | ✅ |
+| Raspberry Pi 5 | Raspberry Pi OS (64-bit) Bookworm or Trixie | ✅ CPU |
+| Jetson Orin Nano | JetPack 6.1 or 6.2 | ✅ GPU |
+| Jetson Orin Nano | JetPack 5 or 6.0 | ✅ CPU |
 | Jetson Nano (first generation) | JetPack 4 | ❌ system too old |
 
-ARM computers get the CPU build of ONNX Runtime. To use a Jetson's GPU, replace it yourself with the `onnxruntime-gpu` build made for your JetPack (`uv pip uninstall onnxruntime` first).
+For the Jetson GPU, the launcher uses Python 3.10, installs `onnxruntime-gpu` from the [Jetson AI Lab](https://pypi.jetson-ai-lab.io/jp6/cu128) and, if they are missing, CUDA and cuDNN from JetPack (a large download). If the GPU cannot be used, the window says so and myopari runs on the CPU; to try again, delete the `myopari` folder and run the launcher.
+
+With the command line instead, on such a Jetson: create the environment with Python 3.10, install `"napari[pyside6]"` (without `optional`), follow the steps below, then:
+
+```bash
+sudo apt install nvidia-cuda nvidia-cudnn
+uv pip uninstall onnxruntime
+uv pip install --no-deps "onnxruntime-gpu==1.24.0" \
+    --index-url https://pypi.jetson-ai-lab.io/jp6/cu128/+simple/
+```
 
 ## ⌨️ Installation Guide (Command Line)
 
