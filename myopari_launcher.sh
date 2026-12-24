@@ -8,8 +8,9 @@
 #   2. gets the myopari source (the checkout it is in, else downloads it),
 #   3. creates a Python 3.13 environment (.venv) with uv,
 #   4. installs napari, llama-cpp-python (CPU or CUDA) and myopari,
-#      (on a Jetson with JetPack 6.1 or later: Python 3.10, and NVIDIA's
-#      onnxruntime-gpu for the Jetson GPU),
+#      (on a Jetson with JetPack 6.1 or later: Python 3.10, and only the
+#      onnxruntime-gpu wheel of the Jetson AI Lab, plus CUDA and cuDNN if the
+#      system has none),
 #   5. installs the Rust package myopari-core: a ready-made wheel from a
 #      "wheels" folder next to this file or in the source if there is one, else
 #      the wheel of the GitHub release core-v<version>; without one, it installs
@@ -46,11 +47,17 @@ LLAMA_SPEC="llama-cpp-python==0.3.36"
 LLAMA_INDEX="https://abetlen.github.io/llama-cpp-python/whl"
 PYTHON_VERSION="${MYOPARI_PYTHON:-3.13}"
 
-# NVIDIA Jetson with JetPack 6.1 or later (L4T R36.4+, CUDA 12.6, cuDNN 9): the
-# GPU is used through NVIDIA's onnxruntime-gpu, which is not on PyPI and is
-# built for Python 3.10.
+# NVIDIA Jetson with JetPack 6.1 or later (L4T R36.4+): the GPU is used through
+# the onnxruntime-gpu wheel of the Jetson AI Lab, built for Python 3.10. It needs
+# CUDA 12 and cuDNN 9; where they are missing, the versions that
+# github.com/dusty-nv/jetson-containers pairs with these wheels are installed.
 JETSON_INDEX="https://pypi.jetson-ai-lab.io/jp6/cu128/+simple/"
 JETSON_ORT_SPEC="onnxruntime-gpu==1.24.0"
+CUDA_REPO="https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2204/arm64"
+CUDA_KEY="3bf863cc.pub"
+CUDA_SPEC="cuda-libraries-12-8 cuda-compat-12-8"
+CUDNN_SPEC="libcudnn9-cuda-12=9.8.0.87-1"
+CUDA_COMPAT="/usr/local/cuda-12.8/compat"
 jetson_gpu=0
 if [[ "$(uname -m)" == aarch64 ]] \
     && grep -qE '^# R36 .*REVISION: ([4-9]|[1-9][0-9])\.' /etc/nv_tegra_release 2>/dev/null; then
@@ -61,6 +68,15 @@ if [[ "$(uname -m)" == aarch64 ]] \
         NAPARI_SPEC="napari[pyside6]"
     fi
 fi
+
+# CUDA 12.8 is newer than the JetPack driver: NVIDIA's compatibility libraries
+# have to be found first.
+use_cuda_compat() {
+    if [[ $jetson_gpu -eq 1 && -d "$CUDA_COMPAT" && ":${LD_LIBRARY_PATH:-}:" != *":$CUDA_COMPAT:"* ]]; then
+        export LD_LIBRARY_PATH="$CUDA_COMPAT${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    fi
+}
+use_cuda_compat
 # "repository:branch" to download
 if [[ -n "${MYOPARI_REPO:-}${MYOPARI_REF:-}" ]]; then
     SOURCES=("${MYOPARI_REPO:-minhnhattrinh312/myopari}:${MYOPARI_REF:-main}")
@@ -365,23 +381,48 @@ else
 fi
 
 echo "Installing myopari from source..."
-"${uv_pip[@]}" -e "$project_dir"
+myopari_args=(-e "$project_dir")
+if [[ $jetson_gpu -eq 1 ]]; then
+    # myopari asks for the CPU package "onnxruntime" on ARM: leave it out, the
+    # Jetson wheel takes its place
+    mkdir -p "$cache_dir"
+    echo "onnxruntime ; sys_platform == 'never'" > "$cache_dir/jetson-overrides.txt"
+    myopari_args+=(--override "$cache_dir/jetson-overrides.txt")
+fi
+"${uv_pip[@]}" "${myopari_args[@]}"
 
-# the CUDA and cuDNN libraries of JetPack; the SD card image comes without them
+# Install what is missing of CUDA and cuDNN, from NVIDIA's repository for Jetson.
 install_jetson_cuda() {
-    local libraries library missing=0
+    local libraries packages=""
     libraries="$(PATH="$PATH:/sbin:/usr/sbin" ldconfig -p 2>/dev/null || true)"
-    for library in libcudart.so.12 libcublas.so.12 libcufft.so.11 libcudnn.so.9; do
-        [[ "$libraries" == *"$library"* ]] || missing=1
-    done
-    [[ $missing -eq 0 ]] && return 0
-    echo "Installing CUDA and cuDNN of JetPack (a large download)..."
-    as_root sh -c "apt-get update && apt-get -o DPkg::Lock::Timeout=900 install -y nvidia-cuda nvidia-cudnn" \
-        || echo "[WARN] Could not install CUDA and cuDNN."
+    if [[ "$libraries" != *libcudart.so.12* || "$libraries" != *libcublas.so.12* \
+        || "$libraries" != *libcufft.so.11* ]]; then
+        packages="$CUDA_SPEC"
+    fi
+    if [[ "$libraries" != *libcudnn.so.9* ]]; then
+        packages="$packages $CUDNN_SPEC"
+    fi
+    [[ -n "$packages" ]] || return 0
+    echo "Installing from NVIDIA (a large download): $packages"
+    mkdir -p "$cache_dir"
+    curl -fsSL --retry 3 "$CUDA_REPO/$CUDA_KEY" -o "$cache_dir/nvidia-cuda.asc" || return 1
+    # the repository is added for this installation only
+    as_root sh -c '
+        key=/usr/share/keyrings/myopari-cuda.asc
+        list=/etc/apt/sources.list.d/myopari-cuda.list
+        install -m 644 "$1" "$key" || exit 1
+        echo "deb [signed-by=$key] $2/ /" > "$list"
+        apt-get update &&
+            apt-get -o DPkg::Lock::Timeout=900 install -y --no-install-recommends $3
+        status=$?
+        rm -f "$list" "$key"
+        exit $status
+    ' sh "$cache_dir/nvidia-cuda.asc" "$CUDA_REPO" "$packages"
 }
 
 # Run a one-convolution model, so that cuDNN is used too. In its own process:
 # a build that does not fit the machine can crash it.
+# Exit status: 0 on the GPU, 3 if the wheel works but only on the CPU.
 gpu_works() {
     "$python_exe" - >/dev/null <<'PY'
 import base64, sys
@@ -393,26 +434,38 @@ model = base64.b64decode(
     "AACAPwAAgD8AAIA/AACAPwAAgD8AAIA/WhsKAXgSFgoUCAESEAoCCAEKAggBCgIICAoCCAhi"
     "GwoBeRIWChQIARIQCgIIAQoCCAEKAggGCgIIBkIECgAQDQ=="
 )
-session = ort.InferenceSession(model, providers=["CUDAExecutionProvider"])
+session = ort.InferenceSession(
+    model, providers=["CUDAExecutionProvider", "CPUExecutionProvider"]
+)
 session.run(None, {"x": np.zeros((1, 1, 8, 8), np.float32)})
-sys.exit(session.get_providers()[0] != "CUDAExecutionProvider")
+sys.exit(0 if session.get_providers()[0] == "CUDAExecutionProvider" else 3)
 PY
 }
 
-# Swap the CPU build of ONNX Runtime for the Jetson GPU one; undo if it fails.
+# The Jetson wheel also runs on the CPU. The CPU package of PyPI is only used if
+# the wheel cannot be installed or does not run here at all.
 install_jetson_onnxruntime() {
-    install_jetson_cuda
-    echo "Installing onnxruntime-gpu for the Jetson GPU..."
-    uv pip uninstall --python "$python_exe" onnxruntime
-    # --no-deps: its dependencies came with the CPU build
-    if "${uv_pip[@]}" --no-deps --index-url "$JETSON_INDEX" "$JETSON_ORT_SPEC" && gpu_works; then
-        echo "[OK] ONNX Runtime uses the Jetson GPU."
-    else
-        echo "[WARN] The Jetson GPU cannot be used; myopari runs on the CPU."
-        uv pip uninstall --python "$python_exe" onnxruntime-gpu
-        # both builds use the same folder, so put the files back
-        "${uv_pip[@]}" --reinstall-package onnxruntime onnxruntime
+    local status=1
+    install_jetson_cuda || echo "[WARN] Could not install CUDA and cuDNN."
+    use_cuda_compat
+    echo "Installing $JETSON_ORT_SPEC for the Jetson..."
+    uv pip uninstall --python "$python_exe" onnxruntime >/dev/null 2>&1 || true
+    # its dependencies from PyPI, the wheel itself from the Jetson AI Lab
+    if "${uv_pip[@]}" flatbuffers packaging protobuf sympy \
+        && "${uv_pip[@]}" --no-deps --reinstall-package onnxruntime-gpu \
+            --index-url "$JETSON_INDEX" "$JETSON_ORT_SPEC"; then
+        status=0
+        gpu_works || status=$?
     fi
+    case $status in
+        0) echo "[OK] ONNX Runtime uses the Jetson GPU." ;;
+        3) echo "[WARN] The Jetson GPU cannot be used; myopari runs on the CPU." ;;
+        *)
+            echo "[WARN] The Jetson wheel does not work here; using the CPU build of ONNX Runtime."
+            uv pip uninstall --python "$python_exe" onnxruntime-gpu
+            "${uv_pip[@]}" --reinstall-package onnxruntime onnxruntime
+            ;;
+    esac
 }
 
 if [[ $jetson_gpu -eq 1 ]]; then

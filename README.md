@@ -91,15 +91,15 @@ Next time, run the same file. To update or reinstall, delete the `myopari` folde
 | Jetson Orin Nano | JetPack 5 or 6.0 | ✅ CPU |
 | Jetson Nano (first generation) | JetPack 4 | ❌ system too old |
 
-For the Jetson GPU, the launcher uses Python 3.10, installs `onnxruntime-gpu` from the [Jetson AI Lab](https://pypi.jetson-ai-lab.io/jp6/cu128) and, if they are missing, CUDA and cuDNN from JetPack (a large download). If the GPU cannot be used, the window says so and myopari runs on the CPU; to try again, delete the `myopari` folder and run the launcher.
+For the Jetson GPU, the launcher uses Python 3.10 and installs only the `onnxruntime-gpu` wheel of the [Jetson AI Lab](https://pypi.jetson-ai-lab.io/jp6/cu128). The wheel needs CUDA and cuDNN: if the system has none, the launcher installs CUDA 12.8 and cuDNN 9.8 from NVIDIA (about 1 GB), the versions [jetson-containers](https://github.com/dusty-nv/jetson-containers) uses with it. If the GPU cannot be used, the window says so and myopari runs on the CPU; to try again, delete the `myopari` folder and run the launcher.
 
-With the command line instead, on such a Jetson: create the environment with Python 3.10, install `"napari[pyside6]"` (without `optional`), follow the steps below, then:
+With the command line instead, on such a Jetson with CUDA and cuDNN installed: create the environment with Python 3.10, install `"napari[pyside6]"` (without `optional`), follow the steps below, then:
 
 ```bash
-sudo apt install nvidia-cuda nvidia-cudnn
 uv pip uninstall onnxruntime
 uv pip install --no-deps "onnxruntime-gpu==1.24.0" \
     --index-url https://pypi.jetson-ai-lab.io/jp6/cu128/+simple/
+export LD_LIBRARY_PATH=/usr/local/cuda-12.8/compat   # only with CUDA 12.8
 ```
 
 ## ⌨️ Installation Guide (Command Line)

@@ -26,9 +26,17 @@ apt-get install -y -qq libegl1 libgl1 libgl1-mesa-dri libxkbcommon0 libxkbcommon
     xvfb xauth fonts-dejavu-core >/dev/null || echo "some desktop libraries are missing"
 
 # A container has no Jetson release file. With one, the launcher takes its Jetson
-# path: it installs the GPU build of ONNX Runtime, which finds no GPU here, and
-# goes back to the CPU build.
-if [[ -n "${TEGRA_RELEASE:-}" ]]; then echo "$TEGRA_RELEASE" > /etc/nv_tegra_release; fi
+# path: it installs CUDA, cuDNN and the Jetson GPU wheel of ONNX Runtime, which
+# finds no GPU here and so runs on the CPU.
+if [[ -n "${TEGRA_RELEASE:-}" ]]; then
+    echo "$TEGRA_RELEASE" > /etc/nv_tegra_release
+    # every Jetson has this package of Jetson Linux, and CUDA depends on it:
+    # an empty stand-in
+    mkdir -p /tmp/l4t-core/DEBIAN
+    printf 'Package: nvidia-l4t-core\nVersion: 36.4.3\nArchitecture: arm64\nMaintainer: ci\nDescription: stand-in\n' \
+        > /tmp/l4t-core/DEBIAN/control
+    dpkg-deb -q -b /tmp/l4t-core /tmp/l4t-core.deb >/dev/null && dpkg -i /tmp/l4t-core.deb >/dev/null
+fi
 
 # a copy without .git, so the launcher installs like on a user's computer
 cp -r /src /root/co
@@ -61,15 +69,20 @@ if [[ ! -f .venv/.myopari_installed ]]; then
 fi
 
 if [[ -n "${TEGRA_RELEASE:-}" ]]; then
+    packages="$("$uv" pip list --python "$python" 2>/dev/null)"
+    libraries="$(ldconfig -p | grep -E 'libcu(dart|blas|fft|dnn)\.so' || true)"
+    echo "$libraries" | annotate notice "CUDA libraries"
+    # the Jetson wheel alone, and the libraries it loads
     if ! "$python" --version | grep -q ' 3\.10\.' ||
-        ! grep -q 'Installing onnxruntime-gpu' /root/launcher.log ||
+        ! echo "$packages" | grep -q '^onnxruntime-gpu ' ||
+        echo "$packages" | grep -q '^onnxruntime ' ||
+        [[ "$libraries" != *libcudart.so.12* || "$libraries" != *libcublas.so.12* ||
+            "$libraries" != *libcufft.so.11* || "$libraries" != *libcudnn.so.9* ]] ||
         ! grep -q 'The Jetson GPU cannot be used' /root/launcher.log; then
-        grep -iE 'jetson|onnxruntime|python 3' /root/launcher.log | annotate error "Jetson path not taken"
+        grep -iE 'jetson|nvidia|onnxruntime|python 3|^E:' /root/launcher.log | annotate error "Jetson setup"
         failed=1
     fi
-fi
-
-if "$uv" pip list --python "$python" 2>/dev/null | grep -qiE '^(nvidia-|onnxruntime-gpu)'; then
+elif "$uv" pip list --python "$python" 2>/dev/null | grep -qiE '^(nvidia-|onnxruntime-gpu)'; then
     echo "CUDA packages were installed on an ARM board" | annotate error "CUDA packages"
     failed=1
 fi
