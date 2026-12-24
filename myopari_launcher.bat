@@ -58,14 +58,14 @@ $LlamaIndex    = 'https://abetlen.github.io/llama-cpp-python/whl'
 $PythonVersion = if ($env:MYOPARI_PYTHON) { $env:MYOPARI_PYTHON } else { '3.13' }
 # "repository:branch" to download
 if ($env:MYOPARI_REPO -or $env:MYOPARI_REF) {
-    $Repo = if ($env:MYOPARI_REPO) { $env:MYOPARI_REPO } else { 'minhnhattrinh312/myopari' }
+    $Repo = if ($env:MYOPARI_REPO) { $env:MYOPARI_REPO } else { 'QBioImaging/myopari' }
     $Ref  = if ($env:MYOPARI_REF) { $env:MYOPARI_REF } else { 'main' }
     $Sources = @("${Repo}:$Ref")
 } else {
-    $Sources = @('minhnhattrinh312/myopari:main')
+    $Sources = @('QBioImaging/myopari:main')
 }
 # GitHub releases with the ready-made wheels of myopari-core (tag core-v<version>)
-$WheelRepo     = if ($env:MYOPARI_REPO) { $env:MYOPARI_REPO } else { 'minhnhattrinh312/myopari' }
+$WheelRepo     = if ($env:MYOPARI_REPO) { $env:MYOPARI_REPO } else { 'QBioImaging/myopari' }
 $CoreReleases  = "https://github.com/$WheelRepo/releases/download"
 # oldest Rust that builds myopari-core (rust-version in its Cargo.toml)
 $MinRustMinor  = 85

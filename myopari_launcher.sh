@@ -79,12 +79,12 @@ use_cuda_compat() {
 use_cuda_compat
 # "repository:branch" to download
 if [[ -n "${MYOPARI_REPO:-}${MYOPARI_REF:-}" ]]; then
-    SOURCES=("${MYOPARI_REPO:-minhnhattrinh312/myopari}:${MYOPARI_REF:-main}")
+    SOURCES=("${MYOPARI_REPO:-QBioImaging/myopari}:${MYOPARI_REF:-main}")
 else
-    SOURCES=(minhnhattrinh312/myopari:main)
+    SOURCES=(QBioImaging/myopari:main)
 fi
 # GitHub releases with the ready-made wheels of myopari-core (tag core-v<version>)
-CORE_RELEASES="https://github.com/${MYOPARI_REPO:-minhnhattrinh312/myopari}/releases/download"
+CORE_RELEASES="https://github.com/${MYOPARI_REPO:-QBioImaging/myopari}/releases/download"
 # oldest Rust that builds myopari-core (rust-version in its Cargo.toml)
 MIN_RUST_MINOR=85
 

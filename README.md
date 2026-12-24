@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/minhnhattrinh312/myopari/blob/main/LICENSE"><img src="https://img.shields.io/pypi/l/myopari.svg?color=green" alt="License MIT"></a>
+  <a href="https://github.com/QBioImaging/myopari/blob/main/LICENSE"><img src="https://img.shields.io/pypi/l/myopari.svg?color=green" alt="License MIT"></a>
   <a href="https://pypi.org/project/myopari"><img src="https://img.shields.io/pypi/v/myopari.svg?color=green" alt="PyPI"></a>
   <a href="https://python.org"><img src="https://img.shields.io/pypi/pyversions/myopari.svg?color=green" alt="Python Version"></a>
   <a href="https://napari-hub.org/plugins/myopari"><img src="https://img.shields.io/endpoint?url=https://api.napari-hub.org/shields/myopari" alt="napari hub"></a>
@@ -72,8 +72,8 @@ The report shows the middle slice with its segmentation, LV and RV tables (volum
 Download **one file** and run it. No terminal commands or programming; you need internet and possibly the administrator password.
 
 1. Download the file for your system (right-click the link → *Save link as…*):
-   - 🪟 **Windows** (10/11, 64-bit): [myopari_launcher.bat](https://raw.githubusercontent.com/minhnhattrinh312/myopari/main/myopari_launcher.bat)
-   - 🐧 **Linux** (Ubuntu, Raspberry Pi OS, Jetson): [myopari_launcher.sh](https://raw.githubusercontent.com/minhnhattrinh312/myopari/main/myopari_launcher.sh)
+   - 🪟 **Windows** (10/11, 64-bit): [myopari_launcher.bat](https://raw.githubusercontent.com/QBioImaging/myopari/main/myopari_launcher.bat)
+   - 🐧 **Linux** (Ubuntu, Raspberry Pi OS, Jetson): [myopari_launcher.sh](https://raw.githubusercontent.com/QBioImaging/myopari/main/myopari_launcher.sh)
 2. Run it:
    - **Windows:** double-click. If you see *Windows protected your PC*, press **More info → Run anyway**, then **Yes** when asked for permission.
    - **Linux:** in *Files*, right-click the file → **Properties** → switch on **Executable as Program** (Ubuntu 22.04: **Permissions** → **Allow executing file as program**). Then right-click → **Run as a Program**.
@@ -115,19 +115,17 @@ uv pip install "napari[pyside6,optional]"
 uv pip install "llama-cpp-python==0.3.36" --only-binary llama-cpp-python \
     --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
 
-# myopari from GitHub, and its Rust kernels
-uv pip install "myopari @ https://github.com/minhnhattrinh312/myopari/archive/refs/heads/main.zip"
+# myopari from PyPI, and its Rust kernels from GitHub
+uv pip install "myopari>=1.0.8"
 uv pip install --no-index --no-deps "myopari-core==0.2.0" \
-    --find-links https://github.com/minhnhattrinh312/myopari/releases/download/core-v0.2.0/index.html
+    --find-links https://github.com/QBioImaging/myopari/releases/download/core-v0.2.0/index.html
 
 napari
 ```
 
-The PyPI release (`myopari` 1.0.7) is older: it has no Rust kernels and installs the CUDA build of ONNX Runtime on every computer.
-
 ### 🦀 Rust kernels
 
-`myopari-core`, installed by the launcher and by the commands above, runs the pre/post-processing faster and gives the results of the Python code (on ARM boards the bias correction differs very slightly). `MYOPARI_NO_RUST=1` switches it off. To build it from a clone, see [rust/myopari-core](rust/myopari-core).
+`myopari-core`, installed by the launcher and by the commands above, runs the pre/post-processing faster and gives the results of the Python code (on ARM boards the bias correction differs very slightly). `MYOPARI_NO_RUST=1` switches it off. To build it from a clone, see [rust/myopari-core](https://github.com/QBioImaging/myopari/tree/main/rust/myopari-core).
 
 ## 🛠️ Troubleshooting
 
@@ -139,7 +137,7 @@ The PyPI release (`myopari` 1.0.7) is older: it has no Rust kernels and installs
 ## 🧪 Development
 
 ```bash
-git clone https://github.com/minhnhattrinh312/myopari.git
+git clone https://github.com/QBioImaging/myopari.git
 cd myopari
 python -m venv .venv && source .venv/bin/activate
 python -m pip install -e .
@@ -165,4 +163,4 @@ GitHub Actions runs the tests on x86-64, and installs myopari with the launcher 
 
 ## 📜 License
 
-myopari is open-source software licensed under the [MIT License](LICENSE).
+myopari is open-source software licensed under the [MIT License](https://github.com/QBioImaging/myopari/blob/main/LICENSE).
