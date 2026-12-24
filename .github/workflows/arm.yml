@@ -1,0 +1,42 @@
+name: arm boards
+
+# myopari on the operating systems of the boards it is meant for. The containers
+# run on GitHub's ARM64 machines: same CPU architecture and same system
+# libraries as the board, but not its CPU model and without its GPU.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  board:
+    name: ${{ matrix.board }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { board: "Raspberry Pi 5, OS Bookworm", image: "debian:bookworm", device: RASBERRY_PI }
+          - { board: "Raspberry Pi 5, OS Trixie", image: "debian:trixie", device: RASBERRY_PI }
+          - { board: "Jetson Orin Nano, JetPack 6", image: "ubuntu:22.04", device: JETSON_NANO }
+          - { board: "Jetson Orin Nano, JetPack 5", image: "ubuntu:20.04", device: JETSON_NANO }
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # of data/ (1 GB) only the series that is segmented
+          sparse-checkout: |
+            /*
+            !/data/
+            /data/ACDC2017_test/patient101_4d.nii.gz
+          sparse-checkout-cone-mode: false
+      - name: Install with the launcher, then test
+        run: >
+          docker run --rm -v "$PWD":/src:ro
+          -e BOARD="${{ matrix.board }}" -e MYOPARI_DEVICE=${{ matrix.device }}
+          ${{ matrix.image }} bash /src/.github/scripts/board_test.sh
