@@ -31,7 +31,9 @@ classifiers = [
 dependencies = [
     "napari",
     "scikit-image",
-    "onnxruntime-gpu[cuda,cudnn]",
+    # CUDA build on x86-64 only: on ARM boards and Macs it cannot be used
+    "onnxruntime-gpu[cuda,cudnn]; platform_machine == 'x86_64' or platform_machine == 'AMD64'",
+    "onnxruntime; platform_machine != 'x86_64' and platform_machine != 'AMD64'",
     "huggingface-hub",
     "platformdirs",
     "napari-itk-io",

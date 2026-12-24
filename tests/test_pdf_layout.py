@@ -54,8 +54,10 @@ def report(extra_rows, patient_sentences):
 
 
 def heading_chains(doc, page_height):
-    """(heading, page of the heading, page of its content) for each chain
-    of consecutive headings; the content is the next block or table."""
+    """(heading, page of the heading, first and last page of its content,
+    whether it must stay whole) for each chain of consecutive headings; the
+    content is the next block or table. Only a table must stay whole: a
+    paragraph may continue on the next page."""
     layout = doc.documentLayout()
     chains = []
     block = doc.begin()
@@ -67,14 +69,14 @@ def heading_chains(doc, page_height):
         while content.isValid() and content.blockFormat().headingLevel() > 0:
             content = content.next()
         if content.isValid():
-            rect, _ = _pdf._content_rect(doc, content)
+            rect, is_table = _pdf._content_rect(doc, content)
             chains.append(
                 (
                     first.text(),
                     int(layout.blockBoundingRect(first).top() // page_height),
                     int(rect.top() // page_height),
                     int((rect.bottom() - 1) // page_height),
-                    rect.height() < page_height,
+                    is_table and rect.height() < page_height,
                 )
             )
         block = content

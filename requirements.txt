@@ -1,6 +1,7 @@
 napari
 scikit-image
-onnxruntime-gpu[cuda,cudnn]
+onnxruntime-gpu[cuda,cudnn]; platform_machine == 'x86_64' or platform_machine == 'AMD64'
+onnxruntime; platform_machine != 'x86_64' and platform_machine != 'AMD64'
 huggingface-hub
 napari-itk-io
 --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cu130

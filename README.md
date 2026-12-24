@@ -29,7 +29,7 @@
 
 myopari is a [napari](https://napari.org/) plugin for cardiac MRI segmentation and quantitative reporting, built to run on edge devices.
 
-- 🧠 Built-in NATA-Net ONNX models for CINE and LGE, running locally on a Raspberry Pi 5, a Jetson Nano or a desktop, on the GPU or the CPU
+- 🧠 Built-in NATA-Net ONNX models for CINE and LGE, running locally on a Raspberry Pi 5 or a Jetson Orin Nano (CPU), or a desktop (GPU or CPU)
 - 🧊 2D images, 3D volumes and 4D cine series
 - 📊 Volumes, ejection fraction, myocardial mass and AHA analysis in a PDF report, optionally rewritten by a local LLM
 - 🦀 Pre/post-processing in Rust: about 12 s instead of 32 s for a 30-phase CINE series on an NVIDIA RTX 4070 SUPER
@@ -73,13 +73,23 @@ Download **one file** and run it. No terminal commands or programming; you need 
 
 1. Download the file for your system (right-click the link → *Save link as…*):
    - 🪟 **Windows** (10/11, 64-bit): [myopari_launcher.bat](https://raw.githubusercontent.com/minhnhattrinh312/myopari/main/myopari_launcher.bat)
-   - 🐧 **Linux** (Ubuntu): [myopari_launcher.sh](https://raw.githubusercontent.com/minhnhattrinh312/myopari/main/myopari_launcher.sh)
+   - 🐧 **Linux** (Ubuntu, Raspberry Pi OS, Jetson): [myopari_launcher.sh](https://raw.githubusercontent.com/minhnhattrinh312/myopari/main/myopari_launcher.sh)
 2. Run it:
    - **Windows:** double-click. If you see *Windows protected your PC*, press **More info → Run anyway**, then **Yes** when asked for permission.
    - **Linux:** in *Files*, right-click the file → **Properties** → switch on **Executable as Program** (Ubuntu 22.04: **Permissions** → **Allow executing file as program**). Then right-click → **Run as a Program**.
 3. The first run downloads several GB. napari opens with myopari; keep the text window open while you use it. ✅
 
 Next time, run the same file. To update or reinstall, delete the `myopari` folder in your user folder first.
+
+### 🔌 ARM boards
+
+| Board | System | Supported |
+| --- | --- | --- |
+| Raspberry Pi 5 | Raspberry Pi OS (64-bit) Bookworm or Trixie | ✅ |
+| Jetson Orin Nano | JetPack 5 or 6 | ✅ |
+| Jetson Nano (first generation) | JetPack 4 | ❌ system too old |
+
+ARM computers get the CPU build of ONNX Runtime. To use a Jetson's GPU, replace it yourself with the `onnxruntime-gpu` build made for your JetPack (`uv pip uninstall onnxruntime` first).
 
 ## ⌨️ Installation Guide (Command Line)
 
@@ -112,7 +122,7 @@ To build it from a clone instead, see [rust/myopari-core](rust/myopari-core).
 
 ## 🛠️ Troubleshooting
 
-- **GPU not used:** update the NVIDIA driver; no separate CUDA install is needed. Without a CUDA GPU myopari runs on the CPU.
+- **GPU not used:** update the NVIDIA driver; no separate CUDA install is needed on x86-64 computers. Without a CUDA GPU myopari runs on the CPU. On ARM boards see [ARM boards](#-arm-boards).
 - **Weights download fails:** check the internet connection and click **Segment** again. Offline: download [`NATA-Net_onnx.zip`](https://github.com/QBioImaging/myopari/releases/download/v1.0.2/NATA-Net_onnx.zip) (~66 MB) elsewhere, copy its `.onnx` files to a folder and set `MYOPARI_WEIGHTS_DIR` to it.
 - **LLM report fails:** reinstall (launcher: delete the `myopari` folder and run it again) and check the internet connection for the first model download, or untick **Use LLM for report**.
 - **Plugin missing:** restart napari and check it under `Plugins → Install/Uninstall Plugins`.
